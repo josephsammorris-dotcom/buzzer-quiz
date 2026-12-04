@@ -107,7 +107,10 @@
 </div>
 
 <script type="importmap">
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js" } }
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+} }
 </script>
 <script>
 /* Buzzer Quiz — rules engine. No graphics. Works in Node and the browser.
@@ -362,6 +365,7 @@
 </script>
 <script type="module">
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const $ = id => document.getElementById(id);
 const E = QuizEngine, Q = QuizQuestions;
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -385,6 +389,30 @@ const NET = {
   seats: new Array(E.MAX_PLAYERS).fill(null), online: {}, lobby: null, started: false
 };
 let state = null, tickTimer = null;
+
+// ---------------------------------------------------------------- the host character (TV only)
+const HOST_CELEBRATIONS = ['Agree_Gesture', 'All_Night_Dance', 'Skill_01', 'Skill_03'];
+const HOST = { mixer: null, actions: {}, current: null, ready: false };
+function hostPlay(name, { loop = false, fadeMs = 350 } = {}) {
+  if (!HOST.ready) return;
+  const next = HOST.actions[name];
+  if (!next) return;
+  const prev = HOST.current;
+  if (prev === next && loop) return; // already looping this clip, leave it running
+  next.reset();
+  next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
+  next.clampWhenFinished = !loop;
+  next.fadeIn(fadeMs / 1000).play();
+  if (prev && prev !== next) prev.fadeOut(fadeMs / 1000);
+  HOST.current = next;
+  if (HOST.onFinished) { HOST.mixer.removeEventListener('finished', HOST.onFinished); HOST.onFinished = null; }
+  if (!loop) {
+    HOST.onFinished = e => { if (e.action === next) hostPlay('Idle', { loop: true, fadeMs: 450 }); };
+    HOST.mixer.addEventListener('finished', HOST.onFinished);
+  }
+}
+function hostCelebrate() { hostPlay(HOST_CELEBRATIONS[Math.floor(Math.random() * HOST_CELEBRATIONS.length)]); }
+function hostCommiserate() { hostPlay('Dead'); }
 
 // ---------------------------------------------------------------- networking (host-authoritative, full-state broadcast)
 function netSend(m) { if (NET.ws && NET.ws.readyState === 1) { NET.ws.send(JSON.stringify(m)); return true; } return false; }
@@ -460,6 +488,7 @@ async function tvStart() {
   E.startRound(state);
   netSend({ t: 'snap', state }); lobbyChanged();
   showScreen('game');
+  hostPlay('Big_Wave_Hello');
   setTimeout(() => { E.nextQuestion(state); netSend({ t: 'snap', state }); renderGame(); startTick(); }, 1800);
 }
 function startTick() {
@@ -476,7 +505,7 @@ function startTick() {
       netSend({ t: 'snap', state });
     } else if (state.phase === 'recap' && Date.now() >= (state._recapUntil || 0)) {
       if (state.roundIndex < state.rounds.length) { E.startRound(state); state._introUntil = Date.now() + 1800; netSend({ t: 'snap', state }); }
-      else { state.phase = 'finished'; state.winner = E.byScore(state)[0] || null; netSend({ t: 'snap', state }); }
+      else { state.phase = 'finished'; state.winner = E.byScore(state)[0] || null; hostPlay('All_Night_Dance', { loop: true, fadeMs: 500 }); netSend({ t: 'snap', state }); }
     } else if (state.phase === 'intro' && Date.now() >= (state._introUntil || 0)) {
       E.nextQuestion(state); netSend({ t: 'snap', state });
     }
@@ -485,6 +514,9 @@ function startTick() {
 function maybeReveal() {
   if (!state || state.phase !== 'question') return;
   E.revealQuestion(state); state._revealUntil = Date.now() + 4000;
+  if (state.hitPlayer) hostCommiserate();
+  else if (state.players.some(p => p.lastCorrect === true)) hostCelebrate();
+  else if (state.players.some(p => p.lastCorrect === false)) hostCommiserate();
   netSend({ t: 'snap', state });
 }
 function mulberry(seed) { let a = seed >>> 0; return function () { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -616,6 +648,23 @@ function initStage() {
   const key = new THREE.PointLight(0xffcf7a, 60, 30); key.position.set(0, 8, 4); scene.add(key);
   const rim = new THREE.PointLight(0xff6a8a, 30, 30); rim.position.set(-6, 5, -4); scene.add(rim);
   const amb = new THREE.AmbientLight(0x442030, 1.2); scene.add(amb);
+  const HOST_POS = [-4.3, 0, -1.5];
+  const hostLight = new THREE.SpotLight(0xffe7b0, 180, 20, Math.PI / 5, 0.4);
+  hostLight.position.set(HOST_POS[0], 8, HOST_POS[2] + 4); hostLight.target.position.set(...HOST_POS);
+  scene.add(hostLight); scene.add(hostLight.target);
+
+  new GLTFLoader().load('/host.glb', gltf => {
+    const host = gltf.scene;
+    host.position.set(...HOST_POS);
+    host.scale.setScalar(1.3);
+    // model's rest pose already faces +Z, which is toward the camera at this stage position
+    scene.add(host);
+    const mixer = new THREE.AnimationMixer(host);
+    HOST.mixer = mixer;
+    for (const clip of gltf.animations) HOST.actions[clip.name] = mixer.clipAction(clip);
+    HOST.ready = true;
+    hostPlay('Idle', { loop: true, fadeMs: 0 });
+  }, undefined, err => console.error('host model failed to load', err));
 
   function resize() {
     const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
@@ -623,8 +672,10 @@ function initStage() {
   }
   window.addEventListener('resize', resize); resize();
   let t = 0;
+  const clock = new THREE.Clock();
   (function loop() {
     t += 0.004; camera.position.x = Math.sin(t) * 0.6; camera.lookAt(0, 1.5, 0);
+    if (HOST.mixer) HOST.mixer.update(clock.getDelta());
     renderer.render(scene, camera); requestAnimationFrame(loop);
   })();
 }
