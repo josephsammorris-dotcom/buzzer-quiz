@@ -659,6 +659,23 @@ function initStage() {
   hostLight.position.set(HOST_POS[0], 9, HOST_POS[2] + 5); hostLight.target.position.set(...HOST_POS);
   scene.add(hostLight); scene.add(hostLight.target);
 
+  // Several clips (Dead, All_Night_Dance, ...) were authored with large horizontal
+  // root-motion on the Hips bone, meant for a character travelling across a stage.
+  // Here he's a stationary reactor standing in a fixed spot, so that horizontal
+  // drift would carry him clean out of frame during playback. Strip the X/Z
+  // translation from the Hips track (keep Y so vertical motion like jumps/falls
+  // still reads, and keep all rotations) so every clip plays in place.
+  function stripRootDrift(clip) {
+    for (const track of clip.tracks) {
+      if (!track.name.endsWith('.position')) continue;
+      if (!track.name.startsWith('mixamorig:Hips')) continue;
+      const vals = track.values;
+      const x0 = vals[0], z0 = vals[2];
+      for (let i = 0; i < vals.length; i += 3) { vals[i] = x0; vals[i + 2] = z0; }
+    }
+    return clip;
+  }
+
   new GLTFLoader().load('/host.glb', gltf => {
     const host = gltf.scene;
     host.position.set(...HOST_POS);
@@ -667,7 +684,7 @@ function initStage() {
     scene.add(host);
     const mixer = new THREE.AnimationMixer(host);
     HOST.mixer = mixer;
-    for (const clip of gltf.animations) HOST.actions[clip.name] = mixer.clipAction(clip);
+    for (const clip of gltf.animations) HOST.actions[clip.name] = mixer.clipAction(stripRootDrift(clip));
     HOST.ready = true;
     hostPlay('Idle', { loop: true, fadeMs: 0 });
   }, undefined, err => console.error('host model failed to load', err));
