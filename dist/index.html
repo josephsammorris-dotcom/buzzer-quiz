@@ -679,21 +679,23 @@ function initStage() {
   // bone - up to ~80 degrees off-center over its 4s loop - which was meant to read
   // as "looking around" but, with him parked close to camera as the permanent host,
   // instead turns him mostly back-to-camera for part of every cycle. Clamp how far
-  // each frame's rotation is allowed to drift from the clip's opening pose so he
-  // keeps a natural sway without ever turning away from the room.
-  function clampRootYaw(clip, maxDeg = 25) {
+  // each frame's rotation is allowed to drift from a known "facing the room" pose
+  // (not the clip's own opening frame - Idle's own frame 0 is itself ~43 degrees
+  // turned, so clamping relative to it still let him swing to ~68 degrees off)
+  // so he keeps a natural sway without ever turning away from the room.
+  const FRONT_Q = new THREE.Quaternion(-0.0674, -0.0157, 0.0086, 0.9976).normalize();
+  function clampRootYaw(clip, maxDeg = 15) {
     const maxRad = THREE.MathUtils.degToRad(maxDeg);
     for (const track of clip.tracks) {
       if (!track.name.endsWith('.quaternion')) continue;
       if (!track.name.startsWith('mixamorig:Hips')) continue;
       const vals = track.values;
-      const q0 = new THREE.Quaternion(vals[0], vals[1], vals[2], vals[3]);
       const q = new THREE.Quaternion(), qc = new THREE.Quaternion();
       for (let i = 0; i < vals.length; i += 4) {
         q.set(vals[i], vals[i + 1], vals[i + 2], vals[i + 3]);
-        const angle = q0.angleTo(q);
+        const angle = FRONT_Q.angleTo(q);
         if (angle > maxRad) {
-          qc.slerpQuaternions(q0, q, maxRad / angle);
+          qc.slerpQuaternions(FRONT_Q, q, maxRad / angle);
           vals[i] = qc.x; vals[i + 1] = qc.y; vals[i + 2] = qc.z; vals[i + 3] = qc.w;
         }
       }
