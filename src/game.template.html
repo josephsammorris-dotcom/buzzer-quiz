@@ -122,7 +122,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&am
 const COLS = ['#f0b92d', '#6fd6c6', '#e06fae', '#6f9fd6', '#d6a66f', '#9fd66f', '#d66f6f', '#b06fd6'];
 
 // Set these to use Supabase; leave blank to run entirely on the local fallback question bank.
-const SUPA = { url: '', anonKey: '' };
+const SUPA = { url: 'https://ebzumqffgggivczgbxcw.supabase.co', anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVienVtcWZmZ2dnaXZjemdieGN3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM5MDQyNzMsImV4cCI6MjEwOTQ4MDI3M30._lUOoFiQymrxX5fEnEra2vKujpeUqNZxJd2_ytA5FgY' };
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function newCode() { let c = ''; for (const x of crypto.getRandomValues(new Uint32Array(4))) c += CODE_CHARS[x % CODE_CHARS.length]; return c; }
