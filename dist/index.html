@@ -392,7 +392,7 @@ function netConnect() {
   const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/${NET.code}?role=${NET.mode === 'host' ? 'host' : 'player'}&id=${encodeURIComponent(NET.id)}`;
   let ws; try { ws = new WebSocket(url); } catch (e) { return setTimeout(netConnect, 1500); }
   NET.ws = ws;
-  ws.onopen = () => { NET.open = true; netStatus(); if (NET.mode === 'player') netSend({ t: 'hello', name: lsGet('quizName') || '' }); };
+  ws.onopen = () => { NET.open = true; netStatus(); };
   ws.onmessage = e => { if (e.data === 'pong') return; let m; try { m = JSON.parse(e.data); } catch (er) { return; } if (NET.mode === 'host') hostMsg(m); else phoneMsg(m); };
   ws.onclose = ev => { NET.open = false; netStatus(); if (ev.code !== 4000 && ev.code !== 4001) setTimeout(netConnect, 1500); };
   ws.onerror = () => {};
