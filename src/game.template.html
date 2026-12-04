@@ -26,6 +26,9 @@
   #stageWrap{position:absolute;inset:0;z-index:0}
   #stage{width:100%;height:100%;display:block}
   .overlay{position:relative;z-index:1;flex:1;display:flex;flex-direction:column}
+  /* the host stands in the left ~38% of the screen on TV screens; content keeps clear of him */
+  #tvLobby, #gameView{padding-left:38vw}
+  @media (max-aspect-ratio: 4/3){ #tvLobby, #gameView{padding-left:0} }
   .podiums{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;padding:10px}
   .podium{background:rgba(0,0,0,.5);border:2px solid var(--gold);border-radius:12px;padding:8px 14px;min-width:92px;text-align:center}
   .podium .nm{font-weight:700;font-size:.9em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:120px}
@@ -393,25 +396,28 @@ function initStage() {
   const back = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 10, 48, 1, true, Math.PI * 0.9, Math.PI * 1.2), new THREE.MeshStandardMaterial({ color: 0x7a1420, side: THREE.BackSide, roughness: 0.8 }));
   back.position.y = 5; scene.add(back);
 
+  // the player podiums are decorative set-dressing (actual scores are the HTML .podium tiles) -
+  // pushed right and tucked behind the UI cards, out of the host's dedicated zone on the left
   for (let i = 0; i < E.MAX_PLAYERS; i++) {
-    const ang = (i / E.MAX_PLAYERS) * Math.PI * 0.8 - Math.PI * 0.4;
-    const r = 7;
+    const ang = (i / E.MAX_PLAYERS) * Math.PI * 0.7 - Math.PI * 0.18;
+    const r = 6.5;
     const podium = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1, 1.2), new THREE.MeshStandardMaterial({ color: 0xf0b92d, emissive: 0x2a1600, roughness: 0.4, metalness: 0.3 }));
-    podium.position.set(Math.sin(ang) * r, 0.5, Math.cos(ang) * r - 3);
+    podium.position.set(Math.sin(ang) * r + 3.5, 0.5, Math.cos(ang) * r - 3);
     scene.add(podium);
   }
   const key = new THREE.PointLight(0xffcf7a, 60, 30); key.position.set(0, 8, 4); scene.add(key);
   const rim = new THREE.PointLight(0xff6a8a, 30, 30); rim.position.set(-6, 5, -4); scene.add(rim);
   const amb = new THREE.AmbientLight(0x442030, 1.2); scene.add(amb);
-  const HOST_POS = [-4.3, 0, -1.5];
-  const hostLight = new THREE.SpotLight(0xffe7b0, 180, 20, Math.PI / 5, 0.4);
-  hostLight.position.set(HOST_POS[0], 8, HOST_POS[2] + 4); hostLight.target.position.set(...HOST_POS);
+  // the host is the main character: large, close to camera, parked in the left third of every TV screen
+  const HOST_POS = [-3.8, 0, 5];
+  const hostLight = new THREE.SpotLight(0xffe7b0, 220, 20, Math.PI / 4.5, 0.35);
+  hostLight.position.set(HOST_POS[0], 9, HOST_POS[2] + 5); hostLight.target.position.set(...HOST_POS);
   scene.add(hostLight); scene.add(hostLight.target);
 
   new GLTFLoader().load('/host.glb', gltf => {
     const host = gltf.scene;
     host.position.set(...HOST_POS);
-    host.scale.setScalar(1.3);
+    host.scale.setScalar(1.6);
     // model's rest pose already faces +Z, which is toward the camera at this stage position
     scene.add(host);
     const mixer = new THREE.AnimationMixer(host);
