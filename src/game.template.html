@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2b0f12">
+<title>Buzzer Quiz</title>
+<style>
+  :root{ --gold:#f0b92d; --red:#7a1420; --red-dark:#3c0a10; --ink:#fff4df; --dim:#caa2a8; }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--red-dark);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;overflow:hidden}
+  #app{position:fixed;inset:0;display:flex;flex-direction:column}
+  button{font:inherit;cursor:pointer;border:none;border-radius:10px;padding:12px 18px;background:var(--gold);color:#2b1400;font-weight:700}
+  button:disabled{opacity:.4;cursor:default}
+  button.quiet{background:rgba(255,255,255,.12);color:var(--ink)}
+  input[type=text]{font:inherit;padding:10px 12px;border-radius:8px;border:2px solid rgba(255,255,255,.25);background:rgba(0,0,0,.25);color:var(--ink)}
+  .hidden{display:none !important}
+  .card{background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.15);border-radius:16px;padding:20px;margin:16px auto;max-width:520px;width:calc(100% - 32px)}
+  .center{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;text-align:center;padding:16px}
+  h1{font-size:2.4em;margin:.2em 0;color:var(--gold);text-shadow:0 0 18px rgba(240,185,45,.5)}
+  h2{margin:.2em 0 12px;color:var(--gold)}
+  .lead{color:var(--dim);max-width:46ch}
+  .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+  .code{font-size:2.2em;letter-spacing:.15em;font-weight:800;color:var(--gold)}
+  .qr{background:#fff;padding:8px;border-radius:8px;width:140px;height:140px}
+  .qr svg{width:100%;height:100%}
+  #stageWrap{position:absolute;inset:0;z-index:0}
+  #stage{width:100%;height:100%;display:block}
+  .overlay{position:relative;z-index:1;flex:1;display:flex;flex-direction:column}
+  .podiums{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;padding:10px}
+  .podium{background:rgba(0,0,0,.5);border:2px solid var(--gold);border-radius:12px;padding:8px 14px;min-width:92px;text-align:center}
+  .podium .nm{font-weight:700;font-size:.9em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:120px}
+  .podium .sc{font-size:1.3em;color:var(--gold);font-weight:800}
+  .podium.correct{border-color:#6fd66f;box-shadow:0 0 14px #6fd66f88}
+  .podium.wrong{border-color:#d66f6f}
+  .qcard{background:rgba(10,0,2,.72);border:2px solid var(--gold);border-radius:16px;margin:12px auto;padding:20px;max-width:720px;width:calc(100% - 32px);text-align:center}
+  .qcat{color:var(--gold);text-transform:uppercase;letter-spacing:.1em;font-size:.8em}
+  .qtext{font-size:1.5em;margin:10px 0;font-weight:700}
+  .answers{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+  .answers button{background:rgba(255,255,255,.1);color:var(--ink);text-align:left;padding:14px;border:2px solid rgba(255,255,255,.2)}
+  .answers button.mine{border-color:var(--gold)}
+  .answers button.rightAns{background:#2f6b2f;border-color:#6fd66f}
+  .answers button.wrongAns{background:#6b2f2f;border-color:#d66f6f}
+  .timer{height:6px;background:rgba(255,255,255,.15);border-radius:4px;margin-top:14px;overflow:hidden}
+  .timer i{display:block;height:100%;background:var(--gold)}
+  .stakeRow{display:flex;align-items:center;gap:10px;margin:10px 0}
+  .stakeRow input[type=range]{flex:1}
+  #netBar{position:fixed;top:0;left:0;right:0;text-align:center;padding:4px;background:rgba(0,0,0,.6);font-size:.85em;z-index:5}
+</style>
+<body>
+<div id="netBar" class="hidden"></div>
+<div id="app">
+  <div id="stageWrap" class="hidden"><canvas id="stage"></canvas></div>
+
+  <div id="splash" class="center">
+    <h1>Buzzer Quiz</h1>
+    <p class="lead">A party quiz for a TV and everyone's phones — buzz, answer and stake your way up the leaderboard.</p>
+    <div class="row">
+      <button id="btnTv">Play on a TV with phones</button>
+    </div>
+    <div class="card hidden" id="joinCard">
+      <h2>Join a game</h2>
+      <input type="text" id="joinCodeInput" maxlength="8" placeholder="Room code">
+      <div class="row" style="margin-top:10px"><button id="joinGo">Join</button></div>
+    </div>
+    <button class="quiet" id="btnJoinToggle" style="margin-top:10px">I have a room code</button>
+  </div>
+
+  <div id="tvLobby" class="overlay hidden center">
+    <h2>Join on your phone</h2>
+    <div class="row" style="align-items:center">
+      <div class="qr" id="lobbyQR"></div>
+      <div>
+        <div class="lead">Room code</div>
+        <div class="code" id="lobbyCode"></div>
+        <div class="lead" id="lobbyUrl"></div>
+      </div>
+    </div>
+    <div class="podiums" id="lobbySeats"></div>
+    <p class="lead" id="lobbyNote"></p>
+    <button id="startBtn" disabled>Start game</button>
+  </div>
+
+  <div id="phoneLobby" class="overlay hidden center">
+    <h2>Game <span id="phoneCode"></span></h2>
+    <input type="text" id="phoneName" maxlength="16" placeholder="Your name">
+    <div class="row" style="margin-top:12px"><button id="phoneJoin">Join</button></div>
+    <p class="lead" id="phoneNote"></p>
+  </div>
+
+  <div id="gameView" class="overlay hidden">
+    <div class="podiums" id="podiums"></div>
+    <div class="center" style="flex:1">
+      <div id="introCard" class="qcard hidden"><h2 id="introTitle"></h2></div>
+      <div id="questionCard" class="qcard hidden">
+        <div class="qcat" id="qCat"></div>
+        <div class="qtext" id="qText"></div>
+        <div class="stakeRow hidden" id="stakeRow">
+          <span>Stake:</span><input type="range" id="stakeSlider" min="0" max="1000" step="50" value="0"><b id="stakeVal">0</b>
+        </div>
+        <div class="answers" id="qAnswers"></div>
+        <div class="timer"><i id="qTimerBar" style="width:100%"></i></div>
+      </div>
+      <div id="recapCard" class="qcard hidden"><h2>Leaderboard</h2><div id="recapList"></div></div>
+      <div id="finishedCard" class="qcard hidden"><h2>Final standings</h2><div id="finishedList"></div></div>
+    </div>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js" } }
+</script>
+<script>
+%%ENGINE%%
+</script>
+<script>
+%%QUESTIONS%%
+</script>
+<script type="module">
+import * as THREE from 'three';
+const $ = id => document.getElementById(id);
+const E = QuizEngine, Q = QuizQuestions;
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const COLS = ['#f0b92d', '#6fd6c6', '#e06fae', '#6f9fd6', '#d6a66f', '#9fd66f', '#d66f6f', '#b06fd6'];
+
+// Set these to use Supabase; leave blank to run entirely on the local fallback question bank.
+const SUPA = { url: '', anonKey: '' };
+
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function newCode() { let c = ''; for (const x of crypto.getRandomValues(new Uint32Array(4))) c += CODE_CHARS[x % CODE_CHARS.length]; return c; }
+function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+const cleanName = s => String(s || '').replace(/[<>&"]/g, '').trim().slice(0, 16) || 'Player';
+
+const QS = new URLSearchParams(location.search);
+const RELAY_HOME = location.origin; // same origin serves the page and the relay
+const NET = {
+  mode: QS.has('tv') ? 'host' : QS.get('join') ? 'player' : 'none',
+  code: QS.get('join') ? QS.get('join').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) : null,
+  id: null, ws: null, open: false, hostOn: false,
+  seats: new Array(E.MAX_PLAYERS).fill(null), online: {}, lobby: null, started: false
+};
+let state = null, tickTimer = null;
+
+// ---------------------------------------------------------------- networking (host-authoritative, full-state broadcast)
+function netSend(m) { if (NET.ws && NET.ws.readyState === 1) { NET.ws.send(JSON.stringify(m)); return true; } return false; }
+function netConnect() {
+  const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/${NET.code}?role=${NET.mode === 'host' ? 'host' : 'player'}&id=${encodeURIComponent(NET.id)}`;
+  let ws; try { ws = new WebSocket(url); } catch (e) { return setTimeout(netConnect, 1500); }
+  NET.ws = ws;
+  ws.onopen = () => { NET.open = true; netStatus(); if (NET.mode === 'player') netSend({ t: 'from', id: NET.id, m: { t: 'hello', name: lsGet('quizName') || '' } }); };
+  ws.onmessage = e => { if (e.data === 'pong') return; let m; try { m = JSON.parse(e.data); } catch (er) { return; } if (NET.mode === 'host') hostMsg(m); else phoneMsg(m); };
+  ws.onclose = ev => { NET.open = false; netStatus(); if (ev.code !== 4000 && ev.code !== 4001) setTimeout(netConnect, 1500); };
+  ws.onerror = () => {};
+}
+setInterval(() => { if (NET.ws && NET.ws.readyState === 1) { try { NET.ws.send('ping'); } catch (e) {} } }, 8000);
+function netStatus(text) {
+  const el = $('netBar'); let t = text || (!NET.open ? 'Connecting…' : NET.mode === 'player' && !NET.hostOn ? 'Waiting for the TV…' : '');
+  el.textContent = t; el.classList.toggle('hidden', !t);
+}
+
+// ---------------------------------------------------------------- the TV (host)
+function lobbyMsg() {
+  return { t: 'lobby', code: NET.code, started: NET.started, seats: NET.seats.map(s => s ? { name: s.name, id: s.id, online: !!NET.online[s.id] } : null) };
+}
+function lobbyChanged() { netSend(lobbyMsg()); renderTvLobby(); }
+function hostMsg(m) {
+  if (m.t === 'welcome') { (m.players || []).forEach(id => { NET.online[id] = true; }); lobbyChanged(); if (NET.started && state) netSend({ t: 'snap', state }); return; }
+  if (m.t === 'join') { NET.online[m.id] = true; lobbyChanged(); if (NET.started && state) netSend({ t: 'snap', state, to: m.id }); return; }
+  if (m.t === 'leave') { NET.online[m.id] = false; lobbyChanged(); return; }
+  if (m.t !== 'from') return;
+  const id = m.id, x = m.m || {};
+  if (x.t === 'hello') return seatPhone(id, x);
+  if (x.t === 'act' && state) {
+    const a = E.legalAction(state, Object.assign({}, x.a, { id }));
+    if (a) { E.apply(state, a); netSend({ t: 'snap', state }); maybeReveal(); }
+  }
+}
+function seatPhone(id, x) {
+  const name = cleanName(x.name);
+  let at = NET.seats.findIndex(s => s && s.id === id);
+  if (at < 0) at = NET.seats.findIndex(s => !s);
+  if (at < 0) { netSend({ t: 'full', to: id }); return; }
+  NET.seats[at] = { id, name };
+  lobbyChanged();
+}
+function renderTvLobby() {
+  $('lobbyCode').textContent = NET.code;
+  $('lobbyUrl').textContent = (location.origin + location.pathname + '?join=' + NET.code).replace(/^https?:\/\//, '');
+  $('lobbySeats').innerHTML = NET.seats.map((s, i) => s ? `<div class="podium" style="border-color:${COLS[i]}"><div class="nm">${esc(s.name)}</div><div class="lead" style="font-size:.7em">${NET.online[s.id] ? 'connected' : 'disconnected'}</div></div>` : '').join('');
+  const filled = NET.seats.filter(Boolean).length;
+  $('startBtn').disabled = filled < 1;
+  $('lobbyNote').textContent = filled < 1 ? 'Scan the code with each player’s phone.' : `${filled} player${filled === 1 ? '' : 's'} ready. Start whenever you like.`;
+}
+async function tvStart() {
+  const seats = NET.seats.map((s, i) => s ? { name: s.name, phone: s.id, seat: i } : null).filter(Boolean);
+  if (!seats.length) return;
+  $('lobbyNote').textContent = 'Fetching questions…';
+  const rng = mulberry(Date.now());
+  const pointQs = await Q.fetchQuestions(SUPA, 8, rng);
+  const bigQs = await Q.fetchQuestions(SUPA, 3, rng).then(qs => qs.map(q => Object.assign({ value: 1000 }, q)));
+  const rounds = [{ type: 'pointBuilder', questions: pointQs }, { type: 'bigPoints', questions: bigQs }];
+  state = E.createGame({ players: seats.map(s => ({ name: s.name, phone: s.phone })), rounds });
+  NET.started = true;
+  E.startRound(state);
+  netSend({ t: 'snap', state }); lobbyChanged();
+  showScreen('game');
+  setTimeout(() => { E.nextQuestion(state); netSend({ t: 'snap', state }); renderGame(); startTick(); }, 1800);
+}
+function startTick() {
+  clearInterval(tickTimer);
+  tickTimer = setInterval(() => {
+    if (!state) return;
+    renderGame();
+    if (state.phase === 'question') {
+      const allAnswered = state.players.every(p => !p.active || state.answers[p.id]);
+      if (allAnswered || Date.now() >= state.deadline) maybeReveal();
+    } else if (state.phase === 'reveal' && Date.now() >= (state._revealUntil || 0)) {
+      E.nextQuestion(state);
+      if (state.phase === 'recap') state._recapUntil = Date.now() + 4000;
+      netSend({ t: 'snap', state });
+    } else if (state.phase === 'recap' && Date.now() >= (state._recapUntil || 0)) {
+      if (state.roundIndex < state.rounds.length) { E.startRound(state); state._introUntil = Date.now() + 1800; netSend({ t: 'snap', state }); }
+      else { state.phase = 'finished'; state.winner = E.byScore(state)[0] || null; netSend({ t: 'snap', state }); }
+    } else if (state.phase === 'intro' && Date.now() >= (state._introUntil || 0)) {
+      E.nextQuestion(state); netSend({ t: 'snap', state });
+    }
+  }, 300);
+}
+function maybeReveal() {
+  if (!state || state.phase !== 'question') return;
+  E.revealQuestion(state); state._revealUntil = Date.now() + 4000;
+  netSend({ t: 'snap', state });
+}
+function mulberry(seed) { let a = seed >>> 0; return function () { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+// ---------------------------------------------------------------- the phones
+function phoneMsg(m) {
+  if (m.t === 'welcome') { NET.hostOn = m.host; netStatus(); return; }
+  if (m.t === 'host') { NET.hostOn = m.on; netStatus(); return; }
+  if (m.t === 'lobby') { NET.lobby = m; renderPhoneLobby(); return; }
+  if (m.t === 'snap') { state = m.state; showScreen('game'); renderGame(); return; }
+}
+function renderPhoneLobby() {
+  const L = NET.lobby, mine = L && L.seats.find(s => s && s.id === NET.id);
+  $('phoneCode').textContent = NET.code;
+  $('phoneJoin').textContent = mine ? 'Joined — waiting for the TV to start' : 'Join';
+  $('phoneJoin').disabled = !!mine;
+  $('phoneNote').textContent = !NET.open ? 'Connecting…' : !NET.hostOn ? 'Waiting for the TV — open the game there first (?tv).' : mine ? 'You’re in. Watch the TV!' : 'Enter your name and join.';
+}
+function myPlayerIndex() { return state ? state.players.findIndex(p => p.phone === NET.id) : -1; }
+
+// ---------------------------------------------------------------- shared render (both TV and phones read the same `state`)
+function renderGame() {
+  if (!state) return;
+  $('podiums').innerHTML = state.players.map((p, i) => `<div class="podium ${state.phase === 'reveal' && p.lastCorrect === true ? 'correct' : state.phase === 'reveal' && p.lastCorrect === false ? 'wrong' : ''}" style="border-color:${COLS[i % COLS.length]}"><div class="nm">${esc(p.name)}</div><div class="sc">${p.score}</div></div>`).join('');
+  $('introCard').classList.toggle('hidden', state.phase !== 'intro');
+  if (state.phase === 'intro') $('introTitle').textContent = roundTitle(state.round ? state.round.type : (state.rounds[state.roundIndex] || {}).type);
+  $('questionCard').classList.toggle('hidden', state.phase !== 'question' && state.phase !== 'reveal');
+  $('recapCard').classList.toggle('hidden', state.phase !== 'recap');
+  $('finishedCard').classList.toggle('hidden', state.phase !== 'finished');
+  if (state.phase === 'question' || state.phase === 'reveal') renderQuestion();
+  if (state.phase === 'recap') $('recapList').innerHTML = E.byScore(state).map(p => `<div>${esc(p.name)} — ${p.score}</div>`).join('');
+  if (state.phase === 'finished') $('finishedList').innerHTML = E.byScore(state).map((p, i) => `<div>${i + 1}. ${esc(p.name)} — ${p.score}</div>`).join('');
+}
+function roundTitle(type) { return type === 'bigPoints' ? 'Big Points' : type === 'pointBuilder' ? 'Point Builder' : type || ''; }
+function renderQuestion() {
+  const q = state.question; if (!q) return;
+  $('qCat').textContent = q.category; $('qText').textContent = q.question;
+  const revealing = state.phase === 'reveal';
+  const mine = NET.mode === 'player' ? myPlayerIndex() : -1;
+  const myAnswer = mine >= 0 ? state.answers[mine] : null;
+  const isBig = state.round && state.round.type === 'bigPoints';
+  $('stakeRow').classList.toggle('hidden', !(isBig && NET.mode === 'player' && !myAnswer && !revealing));
+  if (isBig) $('stakeSlider').max = q.value || 1000;
+  $('qAnswers').innerHTML = q.answers.map((a, i) => {
+    let cls = '';
+    if (revealing) cls = i === q.correctIndex ? 'rightAns' : (myAnswer && myAnswer.index === i ? 'wrongAns' : '');
+    else if (myAnswer && myAnswer.index === i) cls = 'mine';
+    return `<button class="${cls}" data-i="${i}" ${NET.mode !== 'player' || myAnswer || revealing ? 'disabled' : ''}>${esc(a)}</button>`;
+  }).join('');
+  if (NET.mode === 'player' && !myAnswer && !revealing) {
+    $('qAnswers').querySelectorAll('button').forEach(b => b.onclick = () => {
+      const i = +b.dataset.i, a = { type: 'answer', player: mine, index: i };
+      if (isBig) a.stake = +$('stakeSlider').value;
+      netSend({ t: 'from', id: NET.id, m: { t: 'act', a } });
+    });
+  }
+  const dur = revealing ? 1 : Math.max(0, state.deadline - Date.now());
+  const total = state.round && state.round.type === 'bigPoints' ? 15000 : 12000;
+  $('qTimerBar').style.width = Math.max(0, Math.min(100, (dur / total) * 100)) + '%';
+}
+$('stakeSlider').oninput = () => { $('stakeVal').textContent = $('stakeSlider').value; };
+
+// ---------------------------------------------------------------- screens
+function showScreen(name) {
+  ['splash', 'tvLobby', 'phoneLobby', 'gameView'].forEach(id => $(id).classList.toggle('hidden', true));
+  if (name === 'tvLobby') $('tvLobby').classList.remove('hidden');
+  else if (name === 'phoneLobby') $('phoneLobby').classList.remove('hidden');
+  else if (name === 'game') $('gameView').classList.remove('hidden');
+  else $('splash').classList.remove('hidden');
+  $('stageWrap').classList.toggle('hidden', name !== 'tvLobby' && name !== 'game');
+}
+
+// ---------------------------------------------------------------- start-up
+if (NET.mode === 'host') {
+  NET.id = 'tv'; NET.code = lsGet('quizRoom') || newCode(); lsSet('quizRoom', NET.code);
+  showScreen('tvLobby'); initStage(); netConnect();
+  loadQR().then(q => { if (!q) return; const qr = q(0, 'M'); qr.addData(location.origin + location.pathname + '?join=' + NET.code); qr.make(); $('lobbyQR').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 1, scalable: true }); });
+  $('startBtn').onclick = tvStart;
+} else if (NET.mode === 'player') {
+  NET.id = lsGet('quizPhoneId') || ('p' + newCode() + newCode()); lsSet('quizPhoneId', NET.id);
+  showScreen('phoneLobby'); netConnect();
+  $('phoneName').value = lsGet('quizName') || '';
+  $('phoneJoin').onclick = () => { const n = cleanName($('phoneName').value); lsSet('quizName', n); netSend({ t: 'from', id: NET.id, m: { t: 'hello', name: n } }); };
+} else {
+  $('btnTv').onclick = () => { location.href = location.pathname + '?tv'; };
+  $('btnJoinToggle').onclick = () => $('joinCard').classList.toggle('hidden');
+  $('joinGo').onclick = () => { const c = $('joinCodeInput').value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8); if (c) location.href = location.pathname + '?join=' + c; };
+}
+function loadQR() {
+  return new Promise(res => {
+    if (window.qrcode) return res(window.qrcode);
+    const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';
+    s.onload = () => res(window.qrcode || null); s.onerror = () => res(null); document.head.appendChild(s);
+  });
+}
+
+// ---------------------------------------------------------------- three.js stage (decorative backdrop behind the overlay UI)
+function initStage() {
+  const canvas = $('stage');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x2b0f12);
+  scene.fog = new THREE.Fog(0x2b0f12, 10, 40);
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+  camera.position.set(0, 4, 11);
+  camera.lookAt(0, 1.5, 0);
+
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(14, 48), new THREE.MeshStandardMaterial({ color: 0x5a1018, roughness: 0.6 }));
+  floor.rotation.x = -Math.PI / 2; scene.add(floor);
+  const back = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 10, 48, 1, true, Math.PI * 0.9, Math.PI * 1.2), new THREE.MeshStandardMaterial({ color: 0x7a1420, side: THREE.BackSide, roughness: 0.8 }));
+  back.position.y = 5; scene.add(back);
+
+  for (let i = 0; i < E.MAX_PLAYERS; i++) {
+    const ang = (i / E.MAX_PLAYERS) * Math.PI * 0.8 - Math.PI * 0.4;
+    const r = 7;
+    const podium = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1, 1.2), new THREE.MeshStandardMaterial({ color: 0xf0b92d, emissive: 0x2a1600, roughness: 0.4, metalness: 0.3 }));
+    podium.position.set(Math.sin(ang) * r, 0.5, Math.cos(ang) * r - 3);
+    scene.add(podium);
+  }
+  const key = new THREE.PointLight(0xffcf7a, 60, 30); key.position.set(0, 8, 4); scene.add(key);
+  const rim = new THREE.PointLight(0xff6a8a, 30, 30); rim.position.set(-6, 5, -4); scene.add(rim);
+  const amb = new THREE.AmbientLight(0x442030, 1.2); scene.add(amb);
+
+  function resize() {
+    const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
+    renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize); resize();
+  let t = 0;
+  (function loop() {
+    t += 0.004; camera.position.x = Math.sin(t) * 0.6; camera.lookAt(0, 1.5, 0);
+    renderer.render(scene, camera); requestAnimationFrame(loop);
+  })();
+}
+</script>
+</body>
+</html>

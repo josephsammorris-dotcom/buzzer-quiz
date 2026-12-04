@@ -1,0 +1,81 @@
+# Buzzer Quiz
+
+A browser party quiz in the spirit of *Buzz!* (PlayStation 2) — multiple-choice rounds, a wagering finale, and
+a running leaderboard — but played on a TV with everyone's own phone standing in for the wired buzzer
+controllers the original shipped with. Built with three.js and plain JavaScript, same shape as the Hotel game.
+
+## Playing
+
+1. On the computer connected to the TV, open the game and press **Play on a TV with phones** (or go to
+   `?tv` directly).
+2. Each player scans the QR code (or types the address shown) on their phone and enters a name.
+3. Press **Start game** on the TV once everyone's in. Up to 8 players.
+
+The stage, scoreboard and questions play out on the TV. Each phone shows that player's own answer buttons
+(and, in the Big Points round, a stake slider) — nothing is ever shown to a phone before everyone's locked
+in their answer.
+
+How it works: the TV is the sole authority on the game state (unlike Hotel's lockstep engine, there's
+nothing here to replay deterministically, since questions come from a remote pool) — it fetches questions,
+scores answers and broadcasts the whole game state after every change. `src/worker.js` is the relay: the
+same Cloudflare Durable Object-per-room-code pattern as Hotel, completely game-agnostic, reused as-is.
+
+## Rounds (v1)
+
+- **Point Builder** — straight multiple choice, speed-scored.
+- **Big Points** (finale) — players choose how much of the question's value to stake before answering.
+
+Fastest Finger, Steal or Share and Last Place Takes the Hit are designed (see the [design
+doc](https://claude.ai/artifact/QCpSn2kNBT2jaYNhA9iXeo)) but not yet built — `src/engine.js` is written so a
+new round is one more `type` in `revealQuestion()`/`legalAction()`, not a rewrite.
+
+## Project layout
+
+| Path | What it is |
+| --- | --- |
+| `src/engine.js` | The rules: host-authoritative game state machine (no graphics) |
+| `src/questions.js` | Question supply: Supabase first, a small local fallback bank if it's not configured |
+| `src/game.template.html` | The page: TV/phone UI, three.js stage, networking |
+| `src/worker.js` | Cloudflare Worker: serves the game and runs the TV-to-phones relay |
+| `supabase/schema.sql` | The `questions` table (run once against the Supabase project) |
+| `scripts/generate-questions.js` | Generates new questions with Claude, skips near-duplicates, inserts into Supabase |
+| `.github/workflows/generate-questions.yml` | Runs the generator weekly (and on demand) |
+| `build.py` | Inlines everything into `dist/index.html` |
+| `tests/tests.js` | Rules tests |
+
+## Building and testing
+
+Needs Python 3 and Node.js.
+
+```sh
+python3 build.py     # writes dist/index.html
+node tests/tests.js  # rules tests
+```
+
+Or with npm: `npm run build`, `npm test`.
+
+## Question pool (Supabase)
+
+1. Run `supabase/schema.sql` once against your Supabase project (SQL editor, or `supabase db push`).
+2. In `src/game.template.html`, set `SUPA.url` and `SUPA.anonKey` to your project's URL and anon key (both
+   are safe to ship client-side — the table's Row Level Security only lets the anon key read questions and
+   mark them used, never insert).
+3. Add three **repository secrets** (Settings → Secrets and variables → Actions) so the generation workflow
+   can run: `ANTHROPIC_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (the service-role key, not the
+   anon key — keep it out of the client code entirely).
+4. Trigger the **Generate quiz questions** workflow once manually (Actions tab → Run workflow) to seed the
+   pool before the first game night; after that it tops itself up weekly.
+
+Leaving `SUPA.url`/`SUPA.anonKey` blank runs the game entirely on the ~20-question local fallback bank in
+`src/questions.js` — fine for testing, but it will repeat quickly with a real group.
+
+## Hosting
+
+`wrangler.jsonc` configures Cloudflare Workers to serve `dist/` as a static site. With the repository
+connected in Cloudflare (Workers & Pages → Create application → GitHub), every push to `main` is deployed
+automatically — same setup as the other games.
+
+## Credits
+
+Original *Buzz!* © Sony/Relentless Software; this is an original, unaffiliated recreation of the format for
+personal play — no names, characters or assets from the original are reused.

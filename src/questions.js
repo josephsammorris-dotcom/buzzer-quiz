@@ -1,0 +1,80 @@
+/* Question supply: Supabase first, a small local fallback bank if Supabase isn't configured or fails.
+ * See supabase/schema.sql for the `questions` table this reads from, and
+ * .github/workflows/generate-questions.yml for how new rows get added over time.
+ */
+(function (root, factory) {
+  if (typeof module !== 'undefined' && module.exports) module.exports = factory();
+  else root.QuizQuestions = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const CATEGORIES = ['General Knowledge', 'Sport', 'Music', 'Film & TV', 'History', 'Geography', 'Science & Nature', 'Food & Drink', 'Showbiz & Celebrity', 'Art & Literature'];
+
+  // A small starter bank so the game is playable with zero setup. Not meant to be the long-term source —
+  // real volume and freshness (current affairs) comes from Supabase, kept topped up by the generation Action.
+  const FALLBACK = [
+    { category: 'General Knowledge', question: 'How many sides does a hexagon have?', answers: ['5', '6', '7', '8'], correctIndex: 1 },
+    { category: 'General Knowledge', question: 'What is the capital of Australia?', answers: ['Sydney', 'Melbourne', 'Canberra', 'Perth'], correctIndex: 2 },
+    { category: 'Sport', question: 'How many players are on a football (soccer) team on the pitch at once?', answers: ['9', '10', '11', '12'], correctIndex: 2 },
+    { category: 'Sport', question: 'In which sport would you perform a "slam dunk"?', answers: ['Volleyball', 'Basketball', 'Handball', 'Netball'], correctIndex: 1 },
+    { category: 'Music', question: 'Which instrument has 88 keys?', answers: ['Organ', 'Piano', 'Accordion', 'Harpsichord'], correctIndex: 1 },
+    { category: 'Music', question: 'Which decade did punk rock emerge in the UK?', answers: ['1950s', '1960s', '1970s', '1980s'], correctIndex: 2 },
+    { category: 'Film & TV', question: 'Who directed "Jaws" (1975)?', answers: ['George Lucas', 'Steven Spielberg', 'Martin Scorsese', 'Francis Ford Coppola'], correctIndex: 1 },
+    { category: 'Film & TV', question: 'What is the name of the coffee shop in "Friends"?', answers: ['Central Perk', 'The Grind', 'Java Joe’s', 'Coffee Bean'], correctIndex: 0 },
+    { category: 'History', question: 'In which year did the Second World War end?', answers: ['1943', '1944', '1945', '1946'], correctIndex: 2 },
+    { category: 'History', question: 'Who was the first Prime Minister of the United Kingdom?', answers: ['William Pitt', 'Robert Walpole', 'Winston Churchill', 'Benjamin Disraeli'], correctIndex: 1 },
+    { category: 'Geography', question: 'Which is the longest river in the world?', answers: ['Amazon', 'Yangtze', 'Mississippi', 'Nile'], correctIndex: 3 },
+    { category: 'Geography', question: 'Which country has the most time zones?', answers: ['Russia', 'USA', 'France', 'China'], correctIndex: 2 },
+    { category: 'Science & Nature', question: 'What gas do plants absorb from the atmosphere for photosynthesis?', answers: ['Oxygen', 'Nitrogen', 'Carbon dioxide', 'Hydrogen'], correctIndex: 2 },
+    { category: 'Science & Nature', question: 'What is the chemical symbol for gold?', answers: ['Go', 'Gd', 'Au', 'Ag'], correctIndex: 2 },
+    { category: 'Food & Drink', question: 'Which country does the dish "paella" originate from?', answers: ['Italy', 'Spain', 'Portugal', 'Greece'], correctIndex: 1 },
+    { category: 'Food & Drink', question: 'What type of pastry is used to make profiteroles?', answers: ['Shortcrust', 'Puff', 'Filo', 'Choux'], correctIndex: 3 },
+    { category: 'Showbiz & Celebrity', question: 'Which actor played Iron Man in the Marvel Cinematic Universe?', answers: ['Chris Evans', 'Chris Hemsworth', 'Robert Downey Jr.', 'Mark Ruffalo'], correctIndex: 2 },
+    { category: 'Showbiz & Celebrity', question: 'Which singer is known as the "Queen of Pop"?', answers: ['Whitney Houston', 'Madonna', 'Mariah Carey', 'Celine Dion'], correctIndex: 1 },
+    { category: 'Art & Literature', question: 'Who wrote "Pride and Prejudice"?', answers: ['Charlotte Brontë', 'Emily Brontë', 'Jane Austen', 'George Eliot'], correctIndex: 2 },
+    { category: 'Art & Literature', question: 'Who painted the "Mona Lisa"?', answers: ['Michelangelo', 'Raphael', 'Leonardo da Vinci', 'Donatello'], correctIndex: 2 }
+  ];
+
+  function shuffle(rng, arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1));[a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+
+  // Fetches a batch from Supabase (least-recently-used first, per category), falling back to the local
+  // bank on any error or if no Supabase URL/key is configured. `supa` = { url, anonKey } or null.
+  async function fetchQuestions(supa, count, rng) {
+    if (supa && supa.url && supa.anonKey) {
+      try {
+        const perCat = Math.max(1, Math.ceil(count / CATEGORIES.length));
+        const all = [];
+        for (const cat of CATEGORIES) {
+          const url = `${supa.url}/rest/v1/questions?category=eq.${encodeURIComponent(cat)}&order=last_used_at.asc.nullsfirst&limit=${perCat}`;
+          const res = await fetch(url, { headers: { apikey: supa.anonKey, Authorization: 'Bearer ' + supa.anonKey } });
+          if (!res.ok) continue;
+          const rows = await res.json();
+          for (const r of rows) all.push({ id: r.id, category: r.category, question: r.question, answers: r.answers, correctIndex: r.correct_index, value: r.value || null });
+        }
+        if (all.length) return shuffle(rng, all).slice(0, count);
+      } catch (e) { /* fall through to local bank */ }
+    }
+    return shuffle(rng, FALLBACK).slice(0, count).map(q => Object.assign({}, q));
+  }
+
+  // Tells Supabase which questions were just used, so `last_used_at` keeps the pool from repeating —
+  // best-effort: a failure here never blocks the game.
+  async function markUsed(supa, ids) {
+    if (!supa || !supa.url || !supa.anonKey || !ids.length) return;
+    try {
+      await fetch(`${supa.url}/rest/v1/questions?id=in.(${ids.join(',')})`, {
+        method: 'PATCH',
+        headers: { apikey: supa.anonKey, Authorization: 'Bearer ' + supa.anonKey, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify({ last_used_at: new Date().toISOString(), times_used: undefined })
+      });
+    } catch (e) { /* best-effort */ }
+  }
+
+  const api = { CATEGORIES, FALLBACK, fetchQuestions, markUsed };
+  if (typeof module !== 'undefined') module.exports = api;
+  return api;
+});

@@ -1,0 +1,55 @@
+// Rules tests for the quiz engine. Run: node tests/tests.js
+const E = require('../src/engine.js');
+let passed = 0, failed = 0;
+function ok(name, cond) { if (cond) { passed++; } else { failed++; console.error('FAIL:', name); } }
+
+function question(correct) {
+  return { category: 'Test', question: 'Q?', answers: ['a', 'b', 'c', 'd'], correctIndex: correct, value: 1000 };
+}
+
+// pointBuilder: correct answer scores, wrong scores nothing
+{
+  const state = E.createGame({ players: [{ name: 'A', phone: 'p1' }, { name: 'B', phone: 'p2' }], rounds: [{ type: 'pointBuilder', questions: [question(1), question(0)] }] });
+  E.startRound(state);
+  ok('starts in intro', state.phase === 'intro');
+  E.nextQuestion(state);
+  ok('first question live', state.phase === 'question' && !!state.question);
+  const a1 = E.legalAction(state, { type: 'answer', player: 0, id: 'p1', index: 1 });
+  ok('legal correct answer accepted', !!a1);
+  E.apply(state, a1);
+  const a2 = E.legalAction(state, { type: 'answer', player: 1, id: 'p2', index: 2 });
+  ok('legal wrong answer accepted', !!a2);
+  E.apply(state, a2);
+  const dup = E.legalAction(state, { type: 'answer', player: 0, id: 'p1', index: 0 });
+  ok('second answer from same player rejected', dup === null);
+  const wrongId = E.legalAction(state, { type: 'answer', player: 1, id: 'wrong-id', index: 0 });
+  ok('answer with mismatched phone id rejected', wrongId === null);
+  E.revealQuestion(state);
+  ok('correct answer scored positively', state.players[0].score > 0);
+  ok('wrong answer scores nothing', state.players[1].score === 0);
+}
+
+// bigPoints: stake is risked, capped at the question value
+{
+  const state = E.createGame({ players: [{ name: 'A', phone: 'p1' }], rounds: [{ type: 'bigPoints', questions: [question(2)] }] });
+  E.startRound(state); E.nextQuestion(state);
+  const over = E.legalAction(state, { type: 'answer', player: 0, id: 'p1', index: 2, stake: 5000 });
+  ok('stake above question value rejected', over === null);
+  const a = E.legalAction(state, { type: 'answer', player: 0, id: 'p1', index: 2, stake: 400 });
+  ok('valid stake accepted', !!a);
+  E.apply(state, a); E.revealQuestion(state);
+  ok('correct stake adds exactly the stake', state.players[0].score === 400);
+}
+
+// a round with no questions ends the match
+{
+  const state = E.createGame({ players: [{ name: 'A', phone: 'p1' }], rounds: [{ type: 'pointBuilder', questions: [question(0)] }] });
+  E.startRound(state); E.nextQuestion(state);
+  E.apply(state, E.legalAction(state, { type: 'answer', player: 0, id: 'p1', index: 0 }));
+  E.revealQuestion(state);
+  E.nextQuestion(state); // no more questions in the round -> recap
+  ok('round end goes to recap', state.phase === 'recap');
+}
+
+console.log(`${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

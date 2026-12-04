@@ -1,0 +1,16 @@
+// Cloudflare Workers config.
+//  - dist/ is served as a static site (the game page)
+//  - src/worker.js handles /ws/<CODE>: the relay between the TV and the phones, one Durable Object per room
+{
+  "name": "buzzer-quiz",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-10-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
+}
