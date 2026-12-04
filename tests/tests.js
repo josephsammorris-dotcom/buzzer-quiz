@@ -41,6 +41,41 @@ function question(correct) {
   ok('correct stake adds exactly the stake', state.players[0].score === 400);
 }
 
+// fastestFinger: only the quickest correct answer gets the full bonus
+{
+  const state = E.createGame({ players: [{ name: 'A', phone: 'p1' }, { name: 'B', phone: 'p2' }], rounds: [{ type: 'fastestFinger', questions: [question(0)] }] });
+  E.startRound(state); E.nextQuestion(state);
+  const slow = E.legalAction(state, { type: 'answer', player: 1, id: 'p2', index: 0 });
+  slow.elapsedMs = 2000; E.apply(state, slow);
+  const fast = E.legalAction(state, { type: 'answer', player: 0, id: 'p1', index: 0 });
+  fast.elapsedMs = 400; E.apply(state, fast);
+  E.revealQuestion(state);
+  ok('fastest correct answer scores more than a slower correct answer', state.players[0].score > state.players[1].score);
+}
+
+// stealOrShare: stake is capped at the player's own current score, not a fixed question value
+{
+  const state = E.createGame({ players: [{ name: 'A', phone: 'p1' }], rounds: [{ type: 'stealOrShare', questions: [question(0)] }] });
+  state.players[0].score = 300;
+  E.startRound(state); E.nextQuestion(state);
+  const tooMuch = E.legalAction(state, { type: 'answer', player: 0, id: 'p1', index: 0, stake: 1000 });
+  ok('stake above current score rejected', tooMuch === null);
+  const a = E.legalAction(state, { type: 'answer', player: 0, id: 'p1', index: 1, stake: 300 });
+  E.apply(state, a); E.revealQuestion(state);
+  ok('wrong answer never drops score below zero', state.players[0].score === 0);
+}
+
+// lastPlace: scores like Point Builder, and flags the current lowest scorer for the visual gag
+{
+  const state = E.createGame({ players: [{ name: 'A', phone: 'p1' }, { name: 'B', phone: 'p2' }], rounds: [{ type: 'lastPlace', questions: [question(0)] }] });
+  state.players[0].score = 500; state.players[1].score = 100;
+  E.startRound(state); E.nextQuestion(state);
+  E.apply(state, E.legalAction(state, { type: 'answer', player: 0, id: 'p1', index: 1 })); // wrong
+  E.apply(state, E.legalAction(state, { type: 'answer', player: 1, id: 'p2', index: 0 })); // correct
+  E.revealQuestion(state);
+  ok('lowest scorer is flagged for the hit', state.hitPlayer === state.players[0].id); // B's correct, fast answer overtakes A's unchanged (wrong-answer) score
+}
+
 // a round with no questions ends the match
 {
   const state = E.createGame({ players: [{ name: 'A', phone: 'p1' }], rounds: [{ type: 'pointBuilder', questions: [question(0)] }] });

@@ -20,14 +20,27 @@ nothing here to replay deterministically, since questions come from a remote poo
 scores answers and broadcasts the whole game state after every change. `src/worker.js` is the relay: the
 same Cloudflare Durable Object-per-room-code pattern as Hotel, completely game-agnostic, reused as-is.
 
-## Rounds (v1)
+## Rounds
+
+All five from the [design doc](https://claude.ai/artifact/QCpSn2kNBT2jaYNhA9iXeo) are implemented:
 
 - **Point Builder** — straight multiple choice, speed-scored.
+- **Fastest Finger** — everyone answers the same question; only the quickest *correct* answer gets the full
+  bonus, slower correct answers get a small consolation. (Simplification: this ranks by elapsed time at
+  reveal rather than live-locking out a wrong buzz the instant it happens — a true hardware-buzzer feel
+  would need the TV to broadcast a lock the moment the first buzz lands, which is a reasonable next step.)
+- **Steal or Share** — same wager shape as Big Points, but the stake is capped by the player's own current
+  score rather than a fixed question value.
+- **Last Place Takes the Hit** — scores like Point Builder; the current lowest scorer also gets flagged
+  (`state.hitPlayer`) for a cosmetic "hit" on their podium — no extra score penalty.
 - **Big Points** (finale) — players choose how much of the question's value to stake before answering.
 
-Fastest Finger, Steal or Share and Last Place Takes the Hit are designed (see the [design
-doc](https://claude.ai/artifact/QCpSn2kNBT2jaYNhA9iXeo)) but not yet built — `src/engine.js` is written so a
-new round is one more `type` in `revealQuestion()`/`legalAction()`, not a rewrite.
+A full match runs all five in sequence. Adding a sixth round means one more `type` in
+`revealQuestion()`/`legalAction()` in `src/engine.js`, not a rewrite.
+
+**Known limitation:** each round currently fetches its own batch of questions independently, so the same
+question can occasionally appear in two different rounds within one match until the question pool is a lot
+bigger than the ~20-question starter bank.
 
 ## Project layout
 
@@ -71,9 +84,13 @@ Leaving `SUPA.url`/`SUPA.anonKey` blank runs the game entirely on the ~20-questi
 
 ## Hosting
 
-`wrangler.jsonc` configures Cloudflare Workers to serve `dist/` as a static site. With the repository
-connected in Cloudflare (Workers & Pages → Create application → GitHub), every push to `main` is deployed
-automatically — same setup as the other games.
+`wrangler.jsonc` configures Cloudflare Workers to serve `dist/` as a static site, plus the Durable Object
+relay. Two one-off manual steps, same as the other games:
+
+1. **Tag the repo** `game` on GitHub (Settings → General → Topics) so it appears automatically on the games
+   hub.
+2. **Connect it in Cloudflare** (Workers & Pages → Create application → Connect to Git → pick this repo).
+   Every push to `main` then deploys automatically.
 
 ## Credits
 

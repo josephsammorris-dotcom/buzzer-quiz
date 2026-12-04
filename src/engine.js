@@ -25,7 +25,8 @@
   'use strict';
 
   const MAX_PLAYERS = 8;
-  const ANSWER_MS = { pointBuilder: 12000, bigPoints: 15000 };
+  const ANSWER_MS = { pointBuilder: 12000, bigPoints: 15000, fastestFinger: 10000, stealOrShare: 12000, lastPlace: 12000 };
+  const STAKE_ROUNDS = new Set(['bigPoints', 'stealOrShare']);
 
   function rand(state) {
     state.rng = (state.rng + 0x6D2B79F5) | 0;
@@ -96,18 +97,32 @@
     const q = currentQuestion(state);
     if (!q) return;
     const type = currentRound(state).type;
+    // Fastest Finger ranks correct answers by elapsed time: only the quickest gets the full bonus.
+    const correctByTime = type === 'fastestFinger'
+      ? Object.entries(state.answers).filter(([, a]) => a.index === q.correctIndex).sort((a, b) => (a[1].elapsedMs || 0) - (b[1].elapsedMs || 0)).map(([pid]) => pid)
+      : [];
     for (const [pid, a] of Object.entries(state.answers)) {
       const p = state.players[pid]; if (!p) continue;
       const correct = a.index === q.correctIndex;
       let delta = 0;
-      if (type === 'pointBuilder') {
+      if (type === 'pointBuilder' || type === 'lastPlace') {
         delta = correct ? Math.max(100, 1000 - Math.round((a.elapsedMs || 0) / 20)) : 0;
       } else if (type === 'bigPoints') {
         const stake = Math.max(0, Math.min(a.stake || 0, q.value || 1000));
         delta = correct ? stake : -stake;
+      } else if (type === 'stealOrShare') {
+        const stake = Math.max(0, Math.min(a.stake || 0, p.score));
+        delta = correct ? stake : -stake;
+      } else if (type === 'fastestFinger') {
+        delta = correct ? (pid === correctByTime[0] ? 500 : 100) : 0;
       }
-      p.score += delta; p.lastAnswer = a.index; p.lastCorrect = correct; p.lastDelta = delta;
+      p.score = Math.max(0, p.score + delta);
+      p.lastAnswer = a.index; p.lastCorrect = correct; p.lastDelta = delta;
     }
+    if (type === 'lastPlace') {
+      const lowest = byScore(state).filter(p => p.active).slice(-1)[0];
+      state.hitPlayer = lowest ? lowest.id : null;
+    } else state.hitPlayer = null;
     state.phase = 'reveal';
   }
 
@@ -123,12 +138,14 @@
       const q = currentQuestion(state);
       if (!q || !Number.isInteger(act.index) || act.index < 0 || act.index >= q.answers.length) return null;
       const type = currentRound(state).type;
-      if (type === 'bigPoints') {
+      const elapsedMs = Date.now() - (state.deadline - (ANSWER_MS[type] || 12000));
+      if (STAKE_ROUNDS.has(type)) {
+        const cap = type === 'bigPoints' ? (q.value || 1000) : p.score;
         const stake = Math.round(+act.stake);
-        if (!Number.isFinite(stake) || stake < 0 || stake > (q.value || 1000)) return null;
-        return { type: 'answer', player: act.player, index: act.index, stake, elapsedMs: Date.now() - (state.deadline - (ANSWER_MS[type] || 12000)) };
+        if (!Number.isFinite(stake) || stake < 0 || stake > cap) return null;
+        return { type: 'answer', player: act.player, index: act.index, stake, elapsedMs };
       }
-      return { type: 'answer', player: act.player, index: act.index, elapsedMs: Date.now() - (state.deadline - (ANSWER_MS[type] || 12000)) };
+      return { type: 'answer', player: act.player, index: act.index, elapsedMs };
     }
     return null;
   }

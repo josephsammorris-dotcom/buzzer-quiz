@@ -136,7 +136,8 @@
   'use strict';
 
   const MAX_PLAYERS = 8;
-  const ANSWER_MS = { pointBuilder: 12000, bigPoints: 15000 };
+  const ANSWER_MS = { pointBuilder: 12000, bigPoints: 15000, fastestFinger: 10000, stealOrShare: 12000, lastPlace: 12000 };
+  const STAKE_ROUNDS = new Set(['bigPoints', 'stealOrShare']);
 
   function rand(state) {
     state.rng = (state.rng + 0x6D2B79F5) | 0;
@@ -207,18 +208,32 @@
     const q = currentQuestion(state);
     if (!q) return;
     const type = currentRound(state).type;
+    // Fastest Finger ranks correct answers by elapsed time: only the quickest gets the full bonus.
+    const correctByTime = type === 'fastestFinger'
+      ? Object.entries(state.answers).filter(([, a]) => a.index === q.correctIndex).sort((a, b) => (a[1].elapsedMs || 0) - (b[1].elapsedMs || 0)).map(([pid]) => pid)
+      : [];
     for (const [pid, a] of Object.entries(state.answers)) {
       const p = state.players[pid]; if (!p) continue;
       const correct = a.index === q.correctIndex;
       let delta = 0;
-      if (type === 'pointBuilder') {
+      if (type === 'pointBuilder' || type === 'lastPlace') {
         delta = correct ? Math.max(100, 1000 - Math.round((a.elapsedMs || 0) / 20)) : 0;
       } else if (type === 'bigPoints') {
         const stake = Math.max(0, Math.min(a.stake || 0, q.value || 1000));
         delta = correct ? stake : -stake;
+      } else if (type === 'stealOrShare') {
+        const stake = Math.max(0, Math.min(a.stake || 0, p.score));
+        delta = correct ? stake : -stake;
+      } else if (type === 'fastestFinger') {
+        delta = correct ? (pid === correctByTime[0] ? 500 : 100) : 0;
       }
-      p.score += delta; p.lastAnswer = a.index; p.lastCorrect = correct; p.lastDelta = delta;
+      p.score = Math.max(0, p.score + delta);
+      p.lastAnswer = a.index; p.lastCorrect = correct; p.lastDelta = delta;
     }
+    if (type === 'lastPlace') {
+      const lowest = byScore(state).filter(p => p.active).slice(-1)[0];
+      state.hitPlayer = lowest ? lowest.id : null;
+    } else state.hitPlayer = null;
     state.phase = 'reveal';
   }
 
@@ -234,12 +249,14 @@
       const q = currentQuestion(state);
       if (!q || !Number.isInteger(act.index) || act.index < 0 || act.index >= q.answers.length) return null;
       const type = currentRound(state).type;
-      if (type === 'bigPoints') {
+      const elapsedMs = Date.now() - (state.deadline - (ANSWER_MS[type] || 12000));
+      if (STAKE_ROUNDS.has(type)) {
+        const cap = type === 'bigPoints' ? (q.value || 1000) : p.score;
         const stake = Math.round(+act.stake);
-        if (!Number.isFinite(stake) || stake < 0 || stake > (q.value || 1000)) return null;
-        return { type: 'answer', player: act.player, index: act.index, stake, elapsedMs: Date.now() - (state.deadline - (ANSWER_MS[type] || 12000)) };
+        if (!Number.isFinite(stake) || stake < 0 || stake > cap) return null;
+        return { type: 'answer', player: act.player, index: act.index, stake, elapsedMs };
       }
-      return { type: 'answer', player: act.player, index: act.index, elapsedMs: Date.now() - (state.deadline - (ANSWER_MS[type] || 12000)) };
+      return { type: 'answer', player: act.player, index: act.index, elapsedMs };
     }
     return null;
   }
@@ -423,9 +440,20 @@ async function tvStart() {
   if (!seats.length) return;
   $('lobbyNote').textContent = 'Fetching questions…';
   const rng = mulberry(Date.now());
-  const pointQs = await Q.fetchQuestions(SUPA, 8, rng);
-  const bigQs = await Q.fetchQuestions(SUPA, 3, rng).then(qs => qs.map(q => Object.assign({ value: 1000 }, q)));
-  const rounds = [{ type: 'pointBuilder', questions: pointQs }, { type: 'bigPoints', questions: bigQs }];
+  const [pointQs, fingerQs, stealQs, lastQs, bigQs] = await Promise.all([
+    Q.fetchQuestions(SUPA, 6, rng),
+    Q.fetchQuestions(SUPA, 5, rng),
+    Q.fetchQuestions(SUPA, 5, rng),
+    Q.fetchQuestions(SUPA, 5, rng),
+    Q.fetchQuestions(SUPA, 3, rng).then(qs => qs.map(q => Object.assign({ value: 1000 }, q)))
+  ]);
+  const rounds = [
+    { type: 'pointBuilder', questions: pointQs },
+    { type: 'fastestFinger', questions: fingerQs },
+    { type: 'stealOrShare', questions: stealQs },
+    { type: 'lastPlace', questions: lastQs },
+    { type: 'bigPoints', questions: bigQs }
+  ];
   state = E.createGame({ players: seats.map(s => ({ name: s.name, phone: s.phone })), rounds });
   NET.started = true;
   E.startRound(state);
@@ -479,7 +507,11 @@ function myPlayerIndex() { return state ? state.players.findIndex(p => p.phone =
 // ---------------------------------------------------------------- shared render (both TV and phones read the same `state`)
 function renderGame() {
   if (!state) return;
-  $('podiums').innerHTML = state.players.map((p, i) => `<div class="podium ${state.phase === 'reveal' && p.lastCorrect === true ? 'correct' : state.phase === 'reveal' && p.lastCorrect === false ? 'wrong' : ''}" style="border-color:${COLS[i % COLS.length]}"><div class="nm">${esc(p.name)}</div><div class="sc">${p.score}</div></div>`).join('');
+  $('podiums').innerHTML = state.players.map((p, i) => {
+    const hit = state.phase === 'reveal' && state.hitPlayer === p.id;
+    const cls = hit ? 'wrong' : state.phase === 'reveal' && p.lastCorrect === true ? 'correct' : state.phase === 'reveal' && p.lastCorrect === false ? 'wrong' : '';
+    return `<div class="podium ${cls}" style="border-color:${COLS[i % COLS.length]}"><div class="nm">${esc(p.name)}${hit ? ' 🥧' : ''}</div><div class="sc">${p.score}</div></div>`;
+  }).join('');
   $('introCard').classList.toggle('hidden', state.phase !== 'intro');
   if (state.phase === 'intro') $('introTitle').textContent = roundTitle(state.round ? state.round.type : (state.rounds[state.roundIndex] || {}).type);
   $('questionCard').classList.toggle('hidden', state.phase !== 'question' && state.phase !== 'reveal');
@@ -489,16 +521,20 @@ function renderGame() {
   if (state.phase === 'recap') $('recapList').innerHTML = E.byScore(state).map(p => `<div>${esc(p.name)} — ${p.score}</div>`).join('');
   if (state.phase === 'finished') $('finishedList').innerHTML = E.byScore(state).map((p, i) => `<div>${i + 1}. ${esc(p.name)} — ${p.score}</div>`).join('');
 }
-function roundTitle(type) { return type === 'bigPoints' ? 'Big Points' : type === 'pointBuilder' ? 'Point Builder' : type || ''; }
+const ROUND_TITLES = { pointBuilder: 'Point Builder', fastestFinger: 'Fastest Finger', stealOrShare: 'Steal or Share', lastPlace: 'Last Place Takes the Hit', bigPoints: 'Big Points' };
+const ROUND_MS = { pointBuilder: 12000, fastestFinger: 10000, stealOrShare: 12000, lastPlace: 12000, bigPoints: 15000 };
+const STAKE_TYPES = new Set(['bigPoints', 'stealOrShare']);
+function roundTitle(type) { return ROUND_TITLES[type] || type || ''; }
 function renderQuestion() {
   const q = state.question; if (!q) return;
   $('qCat').textContent = q.category; $('qText').textContent = q.question;
   const revealing = state.phase === 'reveal';
   const mine = NET.mode === 'player' ? myPlayerIndex() : -1;
   const myAnswer = mine >= 0 ? state.answers[mine] : null;
-  const isBig = state.round && state.round.type === 'bigPoints';
-  $('stakeRow').classList.toggle('hidden', !(isBig && NET.mode === 'player' && !myAnswer && !revealing));
-  if (isBig) $('stakeSlider').max = q.value || 1000;
+  const type = state.round ? state.round.type : '';
+  const isStake = STAKE_TYPES.has(type);
+  $('stakeRow').classList.toggle('hidden', !(isStake && NET.mode === 'player' && !myAnswer && !revealing));
+  if (isStake && mine >= 0) $('stakeSlider').max = type === 'bigPoints' ? (q.value || 1000) : state.players[mine].score;
   $('qAnswers').innerHTML = q.answers.map((a, i) => {
     let cls = '';
     if (revealing) cls = i === q.correctIndex ? 'rightAns' : (myAnswer && myAnswer.index === i ? 'wrongAns' : '');
@@ -508,12 +544,12 @@ function renderQuestion() {
   if (NET.mode === 'player' && !myAnswer && !revealing) {
     $('qAnswers').querySelectorAll('button').forEach(b => b.onclick = () => {
       const i = +b.dataset.i, a = { type: 'answer', player: mine, index: i };
-      if (isBig) a.stake = +$('stakeSlider').value;
+      if (isStake) a.stake = +$('stakeSlider').value;
       netSend({ t: 'from', id: NET.id, m: { t: 'act', a } });
     });
   }
   const dur = revealing ? 1 : Math.max(0, state.deadline - Date.now());
-  const total = state.round && state.round.type === 'bigPoints' ? 15000 : 12000;
+  const total = ROUND_MS[type] || 12000;
   $('qTimerBar').style.width = Math.max(0, Math.min(100, (dur / total) * 100)) + '%';
 }
 $('stakeSlider').oninput = () => { $('stakeVal').textContent = $('stakeSlider').value; };
