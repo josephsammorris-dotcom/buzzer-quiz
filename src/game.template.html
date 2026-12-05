@@ -226,14 +226,22 @@ function avatarHTML(photo, colour, name, cls = 'avatar') {
 // ---------------------------------------------------------------- the host character (TV only)
 const HOST_CELEBRATIONS = ['Agree_Gesture', 'All_Night_Dance', 'Skill_01', 'Skill_03'];
 const HOST_POS = [-3.8, 0, 5];
-const HOST_OFFSTAGE = [-18, 0, 5];
+// just past the left edge of what the camera actually sees at his depth (not miles off in the
+// wings) - otherwise almost the whole walk-on happens invisibly off-frame and all that's left to
+// see on screen is a brief, fast slide that doesn't read as a real stride
+const HOST_OFFSTAGE = [-9, 0, 5];
 // yaw (radians, applied to the whole model on top of its clip animation) for the two things he
 // needs to address: the room/camera (his usual default) and the question card, which now sits
 // centred on screen - to his right from his left-of-centre gameplay spot - so he turns partway
 // toward it rather than staring straight down the camera the whole round.
 const LOOK_ROOM_YAW = 0;
 const LOOK_SCREEN_YAW = THREE.MathUtils.degToRad(28);
-const WALK_SPEED = 2.4; // world units/sec - paced to look like an actual stride, not a slide
+// world units/sec the host's manual walk tween moves him at. stripRootDrift tries to measure this
+// from the Walking clip's own authored Hips motion (so a future model with real baked root motion
+// would self-calibrate); this asset's Walking clip turned out to be an in-place loop with no net
+// translation at all, so in practice this fallback is the value actually used - tuned by eye against
+// the clip's own step cadence rather than derived from data that isn't there.
+let WALK_SPEED = 1.7;
 const HOST = { mixer: null, actions: {}, current: null, ready: false, obj: null, walk: null, partying: false, openingActive: false, audio: null, clearExtraConfetti: null, showConfetti: null, faceYaw: LOOK_ROOM_YAW, lightPhase: 'full' };
 function hostPlay(name, { loop = false, fadeMs = 350, onDone } = {}) {
   if (!HOST.ready) return;
@@ -591,24 +599,83 @@ function addTruss(scene) {
 }
 // tiered rows of simple dark silhouettes behind the stage, standing in for a studio audience
 // watching the taping - cheap geometry, kept dim/backlit so they read as a crowd rather than props
+// tiered rows of a studio audience behind the stage: varied "clothing" colours, varied heights, a
+// scattering of raised/cheering arms, and (via the returned list) a gentle idle bob animated by the
+// render loop - cheap enough to look like a crowd rather than a block of identical mannequins
 function addAudience(scene) {
   const group = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color: 0x0f0a1f, roughness: 0.95 });
+  const bodyColors = [0x1b1430, 0x2a1020, 0x101c2e, 0x1c2a14, 0x241428, 0x16181c, 0x241a0c].map(c => new THREE.Color(c));
+  const skinColors = [0x6b4a36, 0x8a6248, 0xc79a6b, 0xe0b58c, 0x4a3326, 0xd8a878].map(c => new THREE.Color(c));
   const bodyGeo = new THREE.CapsuleGeometry(0.26, 0.5, 4, 8);
-  const headGeo = new THREE.SphereGeometry(0.2, 8, 8);
-  const rows = 4, perRow = 17;
+  const headGeo = new THREE.SphereGeometry(0.2, 10, 10);
+  const armGeo = new THREE.CapsuleGeometry(0.07, 0.38, 4, 6);
+  const rows = 5, perRow = 18;
+  const people = [];
   for (let r = 0; r < rows; r++) {
-    const z = -9.6 - r * 1.15, y = 1.0 + r * 0.62;
+    const z = -9.3 - r * 1.1, baseY = 1.0 + r * 0.6;
     for (let i = 0; i < perRow; i++) {
-      const x = -8.8 + (17.6 * i) / (perRow - 1) + (Math.random() - 0.5) * 0.35;
-      const zz = z + (Math.random() - 0.5) * 0.3;
-      const body = new THREE.Mesh(bodyGeo, mat); body.position.set(x, y, zz);
-      const head = new THREE.Mesh(headGeo, mat); head.position.set(x, y + 0.5, zz);
+      const x = -9.3 + (18.6 * i) / (perRow - 1) + (Math.random() - 0.5) * 0.4;
+      const zz = z + (Math.random() - 0.5) * 0.35;
+      const s = 0.86 + Math.random() * 0.28;
+      const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColors[(Math.random() * bodyColors.length) | 0], roughness: 0.9 });
+      const headMat = new THREE.MeshStandardMaterial({ color: skinColors[(Math.random() * skinColors.length) | 0], roughness: 0.8 });
+      const body = new THREE.Mesh(bodyGeo, bodyMat);
+      body.position.set(x, baseY, zz); body.scale.setScalar(s); body.rotation.y = (Math.random() - 0.5) * 0.7;
+      const headY = baseY + 0.5 * s;
+      const head = new THREE.Mesh(headGeo, headMat);
+      head.position.set(x, headY, zz); head.scale.setScalar(s);
       group.add(body, head);
+      if (Math.random() < 0.22) { // a cheering hand in the air here and there
+        const arm = new THREE.Mesh(armGeo, bodyMat);
+        const side = Math.random() < 0.5 ? -1 : 1;
+        arm.position.set(x + side * 0.22 * s, baseY + 0.78 * s, zz);
+        arm.rotation.z = side * 0.55;
+        group.add(arm);
+      }
+      people.push({ body, head, baseY, headY, phase: Math.random() * Math.PI * 2 });
     }
   }
   scene.add(group);
-  return group;
+  return people;
+}
+// a couple of broadcast cameras on pedestals at the stage's edges, angled in toward the host, with a
+// small red "tally" light - set-dressing to sell the "being filmed" feel
+function addStudioCameras(scene) {
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x15151a, roughness: 0.4, metalness: 0.65 });
+  const tallyMat = new THREE.MeshStandardMaterial({ color: 0x220000, emissive: 0xff1010, emissiveIntensity: 1.4 });
+  const rigs = [{ x: -6, z: 2, yaw: 1.89 }, { x: 6, z: 2, yaw: -1.89 }];
+  for (const r of rigs) {
+    const g = new THREE.Group();
+    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.2, 1.3, 10), bodyMat); pedestal.position.y = 0.65;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.4, 0.78), bodyMat); head.position.y = 1.45;
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 0.5, 12), bodyMat);
+    lens.rotation.x = Math.PI / 2; lens.position.set(0, 1.45, 0.62);
+    const tally = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), tallyMat); tally.position.set(0, 1.72, -0.15);
+    g.add(pedestal, head, lens, tally);
+    g.position.set(r.x, 0, r.z); g.rotation.y = r.yaw;
+    scene.add(g);
+  }
+}
+// visible lighting rig towers flanking the stage, each stacked with coloured can lights - distinct
+// from the overhead truss, reads as a proper lighting rig rather than just hanging spotlights
+function addLightingRig(scene) {
+  const trussMat = new THREE.MeshStandardMaterial({ color: 0x1a1a22, roughness: 0.5, metalness: 0.75 });
+  const colors = [0xff2fd6, 0x2fe0ff, 0xffb13f, 0x9b5cff];
+  for (const tx of [-8, 8]) {
+    const side = tx > 0 ? -1 : 1;
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(0.3, 7.5, 0.3), trussMat);
+    tower.position.set(tx, 3.9, -2); scene.add(tower);
+    for (let i = 0; i < 4; i++) {
+      const y = 1.8 + i * 1.57;
+      const can = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.4, 10), trussMat);
+      can.rotation.z = Math.PI / 2; can.position.set(tx + side * 0.45, y, -2);
+      scene.add(can);
+      const lensMat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: new THREE.Color(colors[i % colors.length]), emissiveIntensity: 1.1 });
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.2, 12), lensMat);
+      lens.position.set(tx + side * 0.67, y, -2); lens.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+      scene.add(lens);
+    }
+  }
 }
 function addConfetti(scene, count = 50) {
   const colors = COLS.map(c => new THREE.Color(c));
@@ -718,13 +785,20 @@ function initStage() {
 
   addNeonRings(scene);
   addTruss(scene);
-  addAudience(scene);
+  addLightingRig(scene);
+  addStudioCameras(scene);
+  const audience = addAudience(scene);
   const marqueeBulbs = addMarqueeLights(scene);
   const marqueeSignBulbs = addStarburstMarquee(scene);
-  const confetti = addConfetti(scene);
+  const BASE_CONFETTI_COUNT = 50;
+  const confetti = addConfetti(scene, BASE_CONFETTI_COUNT);
   // an extra burst of confetti for the lobby's opening dance (added/removed around the base set)
   let extraConfettiCount = 0;
-  function burstExtraConfetti(n = 70) { const extra = addConfetti(scene, n); confetti.push(...extra); extraConfettiCount += extra.length; }
+  function burstExtraConfetti(n = 70, fromTop = false) {
+    const extra = addConfetti(scene, n);
+    if (fromTop) for (const p of extra) p.mesh.position.y = 15 + Math.random() * 6;
+    confetti.push(...extra); extraConfettiCount += extra.length;
+  }
   function clearExtraConfetti() {
     if (!extraConfettiCount) return;
     for (const p of confetti.splice(confetti.length - extraConfettiCount, extraConfettiCount)) scene.remove(p.mesh);
@@ -757,12 +831,21 @@ function initStage() {
   // Hips bone's track name comes through as "mixamorigHips.position" / ".quaternion"
   // - WITHOUT the colon the raw glTF node name has ("mixamorig:Hips"). A colon-based
   // match here silently matches nothing and makes this whole function a no-op.
-  function stripRootDrift(clip) {
+  // the Walking clip's own Hips track is the ground truth for how far this character travels per
+  // footstep cycle at its authored pace; measured() below reads that off BEFORE the track gets
+  // zeroed, so the manual position tween in hostWalkTo can move him at the exact speed his legs are
+  // already animating for, instead of a guessed number that drifts in or out of sync with his stride
+  function stripRootDrift(clip, modelScale = 1) {
     for (const track of clip.tracks) {
       if (!track.name.endsWith('.position')) continue;
       if (!track.name.startsWith('mixamorigHips')) continue;
       const vals = track.values;
       const x0 = vals[0], z0 = vals[2];
+      if (clip.name === 'Walking' && vals.length >= 6) {
+        const xN = vals[vals.length - 3], zN = vals[vals.length - 1];
+        const strideDist = Math.hypot(xN - x0, zN - z0) * modelScale; // model-space -> world-space
+        if (strideDist > 0.01 && clip.duration > 0) WALK_SPEED = strideDist / clip.duration;
+      }
       for (let i = 0; i < vals.length; i += 3) { vals[i] = x0; vals[i + 2] = z0; }
     }
     return clip;
@@ -817,8 +900,10 @@ function initStage() {
     const startFlash = () => { if (!HOST.openingActive || flashed) return; flashed = true; HOST.lightPhase = 'flash'; };
     const startConfetti = () => {
       if (!HOST.openingActive || confettiOn) return; confettiOn = true;
-      for (const p of confetti) p.mesh.visible = true;
-      burstExtraConfetti(90);
+      // reveal the base confetti, dropping it in from above the frame rather than mid-air, and add
+      // enough extra to bring the total to 4x the normal count while the track plays
+      for (const p of confetti) { p.mesh.visible = true; p.mesh.position.y = 15 + Math.random() * 6; }
+      burstExtraConfetti(BASE_CONFETTI_COUNT * 3, true);
     };
     const walkOn = () => {
       if (!HOST.openingActive || walked) return; walked = true;
@@ -857,7 +942,7 @@ function initStage() {
     HOST.obj = host;
     const mixer = new THREE.AnimationMixer(host);
     HOST.mixer = mixer;
-    for (const clip of gltf.animations) HOST.actions[clip.name] = mixer.clipAction(clampRootYaw(stripRootDrift(clip)));
+    for (const clip of gltf.animations) HOST.actions[clip.name] = mixer.clipAction(clampRootYaw(stripRootDrift(clip, host.scale.x)));
     HOST.ready = true;
     hostPlay('Idle', { loop: true, fadeMs: 0 });
     startOpeningSequence();
@@ -898,6 +983,13 @@ function initStage() {
       const v = 0.55 + 0.45 * Math.sin(tw + b.phase);
       b.mat.emissiveIntensity = v;
       b.glow.material.opacity = 0.4 + 0.5 * v;
+    }
+    // a little idle bob through the crowd so it doesn't read as a static block of mannequins
+    const tCrowd = performance.now() / 900;
+    for (const p of audience) {
+      const bob = Math.sin(tCrowd + p.phase) * 0.025;
+      p.body.position.y = p.baseY + bob;
+      p.head.position.y = p.headY + bob;
     }
     // the opening sequence's own light show: dark and silent, then strobing as the host walks on,
     // then settling into the normal, fully-lit look once he arrives and the game is under way
