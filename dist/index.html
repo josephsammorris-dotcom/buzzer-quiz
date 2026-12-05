@@ -1053,8 +1053,8 @@ function addAudience(scene) {
       const tex = variants[(Math.random() * variants.length) | 0];
       // dimmed and slightly cool-tinted so the crowd reads as sitting in the house lights rather than
       // under the same hot stage light as the host - this also quietly hides texture seams at a glance
-      const rowDim = 0.74 - r * 0.045;
-      const dim = rowDim * (0.88 + Math.random() * 0.2);
+      const rowDim = 0.46 - r * 0.035;
+      const dim = rowDim * (0.85 + Math.random() * 0.2);
       const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, color: new THREE.Color(dim, dim, dim * 1.06) });
       const sprite = new THREE.Sprite(mat);
       const height = 1.5 * s, width = height * (tex.image.width / tex.image.height);
