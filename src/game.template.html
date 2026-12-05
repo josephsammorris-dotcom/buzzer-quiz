@@ -418,6 +418,70 @@ function loadQR() {
 }
 
 // ---------------------------------------------------------------- three.js stage (decorative backdrop behind the overlay UI)
+// ---- theatre set dressing: red carpet, pillars, marquee lights, trophies ----
+function addRedCarpet(scene) {
+  const carpet = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 16), new THREE.MeshStandardMaterial({ color: 0x8a0f1c, roughness: 0.55 }));
+  carpet.rotation.x = -Math.PI / 2; carpet.position.set(1.2, 0.01, -2); scene.add(carpet);
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0xf0b92d, roughness: 0.35, metalness: 0.5 });
+  for (const side of [-1, 1]) {
+    const trim = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 16), trimMat);
+    trim.rotation.x = -Math.PI / 2; trim.position.set(1.2 + side * 1.33, 0.012, -2);
+    scene.add(trim);
+  }
+}
+function makePillar() {
+  const g = new THREE.Group();
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0xe8d9b0, roughness: 0.55, metalness: 0.08 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xf0b92d, roughness: 0.3, metalness: 0.6 });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.6, 0.3, 16), goldMat); base.position.y = 0.15; g.add(base);
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.42, 6, 16), stoneMat); shaft.position.y = 3.3; g.add(shaft);
+  const capital = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.45, 0.4, 16), goldMat); capital.position.y = 6.5; g.add(capital);
+  return g;
+}
+function addPillars(scene) {
+  const positions = [[-10, -7], [-5.6, -8.5], [5.6, -8.5], [10, -7], [-11.5, 1], [11.5, 1]];
+  for (const [x, z] of positions) { const p = makePillar(); p.position.set(x, 0, z); scene.add(p); }
+}
+function makeGlowTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,230,150,0.9)'); grad.addColorStop(0.4, 'rgba(255,200,100,0.35)'); grad.addColorStop(1, 'rgba(255,200,100,0)');
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+function addMarqueeLights(scene) {
+  const glowTex = makeGlowTexture();
+  const bulbGeo = new THREE.SphereGeometry(0.17, 8, 8);
+  const spriteMat = new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  const bulbs = [];
+  const COUNT = 26, R = 13.2, Y = 7.3, SPAN = 2.7, CENTER = Math.PI;
+  for (let i = 0; i < COUNT; i++) {
+    const a = CENTER - SPAN / 2 + (i / (COUNT - 1)) * SPAN;
+    const x = Math.sin(a) * R, z = Math.cos(a) * R;
+    const mat = new THREE.MeshStandardMaterial({ color: 0x3a2000, emissive: 0xffcf7a, emissiveIntensity: 1 });
+    const bulb = new THREE.Mesh(bulbGeo, mat); bulb.position.set(x, Y, z); scene.add(bulb);
+    const glow = new THREE.Sprite(spriteMat.clone()); glow.scale.setScalar(1.4); glow.position.copy(bulb.position); scene.add(glow);
+    bulbs.push({ mat, glow, phase: i * 0.45 });
+  }
+  return bulbs;
+}
+function makeTrophy() {
+  const pts = [
+    new THREE.Vector2(0.28, 0), new THREE.Vector2(0.3, 0.06), new THREE.Vector2(0.1, 0.1),
+    new THREE.Vector2(0.08, 0.5), new THREE.Vector2(0.03, 0.55), new THREE.Vector2(0.03, 0.62),
+    new THREE.Vector2(0.3, 0.68), new THREE.Vector2(0.34, 0.78), new THREE.Vector2(0.2, 0.92), new THREE.Vector2(0, 0.95)
+  ];
+  const geo = new THREE.LatheGeometry(pts, 20);
+  const mat = new THREE.MeshStandardMaterial({ color: 0xf0c94a, roughness: 0.25, metalness: 0.85, emissive: 0x3a2500, emissiveIntensity: 0.3 });
+  const g = new THREE.Group(); g.add(new THREE.Mesh(geo, mat));
+  return g;
+}
+function addTrophies(scene) {
+  const spots = [[-11, 3.2], [11, 3.2]];
+  for (const [x, z] of spots) { const t = makeTrophy(); t.position.set(x, 0.55, z); t.scale.setScalar(1.3); scene.add(t); }
+}
+
 function initStage() {
   const canvas = $('stage');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
@@ -443,9 +507,16 @@ function initStage() {
     podium.position.set(Math.sin(ang) * r + 3.5, 0.5, Math.cos(ang) * r - 3);
     scene.add(podium);
   }
+  addRedCarpet(scene);
+  addPillars(scene);
+  const marqueeBulbs = addMarqueeLights(scene);
+  addTrophies(scene);
+
   const key = new THREE.PointLight(0xffcf7a, 60, 30); key.position.set(0, 8, 4); scene.add(key);
   const rim = new THREE.PointLight(0xff6a8a, 30, 30); rim.position.set(-6, 5, -4); scene.add(rim);
   const amb = new THREE.AmbientLight(0x442030, 1.2); scene.add(amb);
+  const hemi = new THREE.HemisphereLight(0xffdca0, 0x2a0810, 0.55); scene.add(hemi);
+  const goldAccent = new THREE.PointLight(0xf0b92d, 18, 16); goldAccent.position.set(8, 3, -4); scene.add(goldAccent);
   // the host is the main character: large, close to camera, parked in the left third of every TV screen
   const HOST_POS = [-3.8, 0, 5];
   const hostLight = new THREE.SpotLight(0xffe7b0, 220, 20, Math.PI / 4.5, 0.35);
@@ -523,6 +594,12 @@ function initStage() {
   (function loop() {
     t += 0.004; camera.position.x = Math.sin(t) * 0.6; camera.lookAt(0, 1.5, 0);
     if (HOST.mixer) HOST.mixer.update(clock.getDelta());
+    const tw = performance.now() / 500;
+    for (const b of marqueeBulbs) {
+      const v = 0.55 + 0.45 * Math.sin(tw + b.phase);
+      b.mat.emissiveIntensity = v;
+      b.glow.material.opacity = 0.4 + 0.5 * v;
+    }
     renderer.render(scene, camera); requestAnimationFrame(loop);
   })();
 }
