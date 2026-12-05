@@ -42,7 +42,7 @@
     opts = opts || {};
     const seed = (opts.seed === undefined ? (Math.random() * 2 ** 31) | 0 : opts.seed) | 0;
     const players = (opts.players || []).map((p, i) => ({
-      id: i, name: p.name || 'Player ' + (i + 1), phone: p.phone || null,
+      id: i, name: p.name || 'Player ' + (i + 1), phone: p.phone || null, photo: p.photo || null,
       score: 0, active: true, lastAnswer: null, lastCorrect: null, lastDelta: 0
     }));
     if (players.length < 1 || players.length > MAX_PLAYERS) throw new Error('1 to ' + MAX_PLAYERS + ' players');
