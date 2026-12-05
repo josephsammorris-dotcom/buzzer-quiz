@@ -821,26 +821,137 @@ function addNeonRings(scene) {
     scene.add(ring);
   }
 }
+// an overhead lighting rig: a box-truss lattice (front/back/side rails, a second cross-bar, and
+// diagonal corner braces) carrying a dense cluster of coloured can lights, each with a soft
+// translucent beam shaft falling toward the stage - built to read as a proper rig, not just a
+// single bar of spotlights
 function addTruss(scene) {
-  const y = 9.6;
+  // this camera is fairly low and close to the floor, so anything hung directly above the stage
+  // at a realistic rig height sits well above the top of its view - pushing the whole rig back
+  // over the audience (and only moderately overhead rather than near the ceiling) keeps it inside
+  // frame while still reading as a proper hanging lighting rig, with the fixtures angled forward
+  // to throw their beams down over the stage
+  const y = 7.5, frontZ = -6.5, backZ = -11.8, midZ = -9.15;
   const mat = new THREE.MeshStandardMaterial({ color: 0x1a1a22, roughness: 0.6, metalness: 0.7 });
-  const front = new THREE.Mesh(new THREE.BoxGeometry(22, 0.35, 0.35), mat); front.position.set(0, y, 6); scene.add(front);
-  const back = new THREE.Mesh(new THREE.BoxGeometry(22, 0.35, 0.35), mat); back.position.set(0, y, -9); scene.add(back);
-  const left = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, 15), mat); left.position.set(-11, y, -1.5); scene.add(left);
-  const right = left.clone(); right.position.x = 11; scene.add(right);
+  const front = new THREE.Mesh(new THREE.BoxGeometry(20, 0.32, 0.32), mat); front.position.set(0, y, frontZ); scene.add(front);
+  const back = front.clone(); back.position.z = backZ; scene.add(back);
+  const mid = front.clone(); mid.position.z = midZ; scene.add(mid);
+  const sideLen = backZ - frontZ;
+  const left = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, Math.abs(sideLen)), mat);
+  left.position.set(-9.8, y, (frontZ + backZ) / 2); scene.add(left);
+  const right = left.clone(); right.position.x = 9.8; scene.add(right);
+  for (const dx of [-8, 8]) {
+    const brace = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 4.6), mat);
+    brace.position.set(dx, y, frontZ - 2.3); brace.rotation.x = Math.PI / 5.2; scene.add(brace);
+  }
   const fixtureSpecs = [
-    { x: -7, color: 0xff2fd6 }, { x: -3.5, color: 0x2fe0ff }, { x: 0, color: 0xffffff },
-    { x: 3.5, color: 0xffb13f }, { x: 7, color: 0x9b5cff }
+    { x: -8, color: 0xffffff }, { x: -6, color: 0xff2fd6 }, { x: -4, color: 0x2fe0ff }, { x: -2, color: 0xffb13f },
+    { x: 0, color: 0xffffff }, { x: 2, color: 0x9b5cff }, { x: 4, color: 0xffb13f }, { x: 6, color: 0x2fe0ff }, { x: 8, color: 0xff2fd6 }
   ];
+  const lensY = y - 0.66;
   for (const f of fixtureSpecs) {
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 0.5, 12), mat);
-    body.position.set(f.x, y - 0.4, 6); scene.add(body);
+    body.position.set(f.x, y - 0.4, frontZ); scene.add(body);
     const lens = new THREE.Mesh(new THREE.CircleGeometry(0.2, 12), new THREE.MeshStandardMaterial({ color: 0x000000, emissive: f.color, emissiveIntensity: 1.6 }));
-    lens.position.set(f.x, y - 0.66, 6); lens.rotation.x = -Math.PI / 2; scene.add(lens);
-    const spot = new THREE.SpotLight(f.color, 35, 24, Math.PI / 7, 0.4, 1.2);
-    spot.position.set(f.x, y - 0.4, 6); spot.target.position.set(f.x * 0.3, 0, -1);
+    lens.position.set(f.x, lensY, frontZ); lens.rotation.x = -Math.PI / 2; scene.add(lens);
+    const beamMat = new THREE.MeshBasicMaterial({ color: f.color, transparent: true, opacity: 0.09, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+    const beam = new THREE.Mesh(new THREE.ConeGeometry(1.1, 6.4, 20, 1, true), beamMat);
+    beam.position.set(f.x, lensY - 3.2, frontZ + 1.6); beam.rotation.x = -0.26; scene.add(beam);
+    // intensity kept modest even with 9 fixtures now sharing the floor - stacked at full strength
+    // they blew the centre of the floor out to flat white instead of nine distinct colour pools
+    const spot = new THREE.SpotLight(f.color, 16, 24, Math.PI / 6.5, 0.4, 1.3);
+    spot.position.set(f.x, y - 0.4, frontZ); spot.target.position.set(f.x * 0.55, 0, 3);
     scene.add(spot); scene.add(spot.target);
   }
+}
+function drawStar(ctx, cx, cy, spikes, outerR, innerR) {
+  let rot = (Math.PI / 2) * 3;
+  const step = Math.PI / spikes;
+  ctx.beginPath(); ctx.moveTo(cx, cy - outerR);
+  for (let i = 0; i < spikes; i++) {
+    let x = cx + Math.cos(rot) * outerR, y = cy + Math.sin(rot) * outerR;
+    ctx.lineTo(x, y); rot += step;
+    x = cx + Math.cos(rot) * innerR; y = cy + Math.sin(rot) * innerR;
+    ctx.lineTo(x, y); rot += step;
+  }
+  ctx.lineTo(cx, cy - outerR); ctx.closePath();
+}
+function makePodiumTopperTexture() {
+  const w = 512, h = 320;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, w, h);
+  ctx.save(); ctx.translate(w / 2, h * 0.46);
+  const rayColors = ['#ff2fd6', '#2fe0ff', '#ffb13f', '#9b5cff'];
+  for (let i = 0; i < 16; i++) {
+    ctx.rotate((Math.PI * 2) / 16);
+    ctx.fillStyle = rayColors[i % rayColors.length];
+    ctx.globalAlpha = 0.55;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, w * 0.55, -0.1, 0.1); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore(); ctx.globalAlpha = 1;
+  ctx.fillStyle = 'rgba(10,5,25,0.9)';
+  ctx.fillRect(w * 0.14, h * 0.3, w * 0.72, h * 0.42);
+  ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 6;
+  ctx.strokeRect(w * 0.14, h * 0.3, w * 0.72, h * 0.42);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = 'bold 42px sans-serif';
+  ctx.fillStyle = '#ffd23f'; ctx.strokeStyle = '#2fe0ff'; ctx.lineWidth = 3;
+  ctx.strokeText('HOST', w / 2, h * 0.51); ctx.fillText('HOST', w / 2, h * 0.51);
+  ctx.fillStyle = '#ffd23f'; ctx.strokeStyle = '#ff2fd6'; ctx.lineWidth = 4;
+  drawStar(ctx, w / 2, h * 0.15, 5, 46, 20);
+  ctx.fill(); ctx.stroke();
+  return new THREE.CanvasTexture(c);
+}
+function makePodiumPanelTexture() {
+  const w = 400, h = 400;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#2fe0ff'; ctx.fillRect(0, 0, w, h);
+  ctx.save(); ctx.translate(w / 2, h / 2); ctx.rotate(-0.4);
+  const stripeColors = ['#ff2fd6', '#ffe84d'];
+  for (let i = -6; i < 6; i++) {
+    ctx.fillStyle = stripeColors[((i % 2) + 2) % 2];
+    ctx.fillRect(i * 40 - w, -h, 22, h * 3);
+  }
+  ctx.restore();
+  ctx.fillStyle = '#ffd23f'; ctx.strokeStyle = '#9b5cff'; ctx.lineWidth = 8;
+  drawStar(ctx, w / 2, h / 2, 5, w * 0.3, w * 0.13);
+  ctx.fill(); ctx.stroke();
+  return new THREE.CanvasTexture(c);
+}
+// a two-tier round riser with a neon rim, a striped/starred lectern front panel and a small
+// star-topped "HOST" marquee, plus a mic stand off to one side - sits just in front of the host's
+// own mark (HOST_POS) so he reads as standing at a podium rather than floating in open space
+function addHostPodium(scene) {
+  const [hx, , hz] = HOST_POS;
+  // directly on the host's own mark, only a touch closer to camera than he stands - his depth is
+  // already confirmed to be comfortably in frame, and the visible frustum narrows the closer
+  // something sits to the camera, so a bigger forward offset here was enough to crop it off-screen
+  const cx = hx, cz = hz + 0.3;
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0x241450, roughness: 0.55, metalness: 0.25 });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.32, 0.18, 24), baseMat);
+  base.position.set(cx, 0.09, cz); scene.add(base);
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 1.04, 0.15, 24), baseMat);
+  top.position.set(cx, 0.25, cz); scene.add(top);
+  const ringMat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff2fd6, emissiveIntensity: 1.2 });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.04, 0.04, 10, 32), ringMat);
+  ring.rotation.x = Math.PI / 2; ring.position.set(cx, 0.33, cz); scene.add(ring);
+
+  const standMat = new THREE.MeshStandardMaterial({ color: 0x2a2030, roughness: 0.6, metalness: 0.3 });
+  const lecternBody = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.85, 0.44), standMat);
+  const lecternY = 0.33 + 0.4;
+  lecternBody.position.set(cx, lecternY, cz + 0.28); scene.add(lecternBody);
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.72), new THREE.MeshBasicMaterial({ map: makePodiumPanelTexture() }));
+  panel.position.set(cx, lecternY, cz + 0.51); scene.add(panel);
+
+  const topper = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.76), new THREE.MeshBasicMaterial({ map: makePodiumTopperTexture(), transparent: true }));
+  topper.position.set(cx, lecternY + 0.68, cz + 0.16); scene.add(topper);
+
+  const micMat = new THREE.MeshStandardMaterial({ color: 0x18181c, roughness: 0.4, metalness: 0.7 });
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 1.05, 8), micMat);
+  pole.position.set(cx + 0.88, 0.53, cz + 0.4); scene.add(pole);
+  const micHead = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.1, 4, 8), new THREE.MeshStandardMaterial({ color: 0x0c0c10, roughness: 0.3, metalness: 0.6 }));
+  micHead.rotation.z = Math.PI / 2.2; micHead.position.set(cx + 1.0, 1.03, cz + 0.34); scene.add(micHead);
 }
 // tiered rows of simple dark silhouettes behind the stage, standing in for a studio audience
 // watching the taping - cheap geometry, kept dim/backlit so they read as a crowd rather than props
@@ -1013,6 +1124,7 @@ function initStage() {
 
   addNeonRings(scene);
   addTruss(scene);
+  addHostPodium(scene);
   const audience = addAudience(scene);
   const marqueeBulbs = addMarqueeLights(scene);
   const marqueeSignBulbs = addStarburstMarquee(scene);
