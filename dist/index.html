@@ -28,12 +28,9 @@
   #stageWrap{position:absolute;inset:0;z-index:0}
   #stage{width:100%;height:100%;display:block}
   .overlay{position:relative;z-index:1;flex:1;display:flex;flex-direction:column}
-  /* the host stands in the left ~38% of the screen during gameplay; content keeps clear of him there.
-     In the lobby he instead walks to dead centre for the opening dance, so that screen's content is
-     anchored to the top instead, out of his way. */
-  #gameView{padding-left:38vw}
-  #tvLobby{padding-left:0;justify-content:flex-start;padding-top:5vh}
-  @media (max-aspect-ratio: 4/3){ #gameView{padding-left:0} }
+  /* the host stands off to one side in the 3D scene behind this HTML layer, so the question/lobby
+     content can stay centred on screen without him blocking it. */
+  #tvLobby{justify-content:flex-start;padding-top:5vh}
   .avatars{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin:14px 0}
   .avatar{width:56px;height:56px;border-radius:50%;object-fit:cover;flex:none;background:var(--pc,#888);box-shadow:0 0 0 3px var(--pc,#888),0 0 14px var(--pc,#888)}
   .avatar.ini{display:inline-grid;place-items:center;color:#fff;font-weight:800;font-size:1.15em}
@@ -475,7 +472,14 @@ function avatarHTML(photo, colour, name, cls = 'avatar') {
 const HOST_CELEBRATIONS = ['Agree_Gesture', 'All_Night_Dance', 'Skill_01', 'Skill_03'];
 const HOST_POS = [-3.8, 0, 5];
 const HOST_OFFSTAGE = [-18, 0, 5];
-const HOST = { mixer: null, actions: {}, current: null, ready: false, obj: null, walk: null, partying: false, openingActive: false, audio: null, clearExtraConfetti: null };
+// yaw (radians, applied to the whole model on top of its clip animation) for the two things he
+// needs to address: the room/camera (his usual default) and the question card, which now sits
+// centred on screen - to his right from his left-of-centre gameplay spot - so he turns partway
+// toward it rather than staring straight down the camera the whole round.
+const LOOK_ROOM_YAW = 0;
+const LOOK_SCREEN_YAW = THREE.MathUtils.degToRad(28);
+const WALK_SPEED = 2.4; // world units/sec - paced to look like an actual stride, not a slide
+const HOST = { mixer: null, actions: {}, current: null, ready: false, obj: null, walk: null, partying: false, openingActive: false, audio: null, clearExtraConfetti: null, showConfetti: null, faceYaw: LOOK_ROOM_YAW, lightPhase: 'full' };
 function hostPlay(name, { loop = false, fadeMs = 350, onDone } = {}) {
   if (!HOST.ready) return;
   const next = HOST.actions[name];
@@ -501,22 +505,30 @@ function hostDanceLoop() {
   if (!HOST.partying) return;
   hostPlay(HOST_CELEBRATIONS[Math.floor(Math.random() * HOST_CELEBRATIONS.length)], { onDone: hostDanceLoop });
 }
-// tweens the host's X/Z position over `dur` ms while looping the Walking clip; the stage render
-// loop (initStage) advances HOST.walk every frame and clears it on arrival
-function hostWalkTo(x, z, dur, onArrive) {
+// tweens the host's X/Z position to (x,z) while looping the Walking clip, at a fixed walking pace
+// (so the ground covered per second roughly matches a natural stride instead of sliding across the
+// floor); also turns him to face the direction he's actually heading. The stage render loop
+// (initStage) advances HOST.walk every frame, eases it in/out, and clears it on arrival.
+function hostWalkTo(x, z, onArrive) {
   if (!HOST.obj) return;
+  const x0 = HOST.obj.position.x, z0 = HOST.obj.position.z;
+  const dist = Math.hypot(x - x0, z - z0);
+  if (dist > 0.05) HOST.faceYaw = Math.atan2(x - x0, z - z0);
   hostPlay('Walking', { loop: true, fadeMs: 300 });
-  HOST.walk = { x0: HOST.obj.position.x, z0: HOST.obj.position.z, x1: x, z1: z, t0: performance.now(), dur, onArrive };
+  HOST.walk = { x0, z0, x1: x, z1: z, t0: performance.now(), dur: Math.max(500, (dist / WALK_SPEED) * 1000), onArrive };
 }
 // cuts the opening music/dance short (e.g. the host clicks Start game early) and snaps the host
-// straight back to his usual gameplay spot
+// straight back to his usual gameplay spot, fully lit with the confetti back to normal
 function stopOpeningSequence() {
   HOST.openingActive = false;
   HOST.partying = false;
   if (HOST.audio) { try { HOST.audio.pause(); } catch (e) {} }
   if (HOST.clearExtraConfetti) HOST.clearExtraConfetti();
+  if (HOST.showConfetti) HOST.showConfetti();
+  HOST.lightPhase = 'full';
+  HOST.faceYaw = LOOK_ROOM_YAW;
   HOST.walk = null;
-  if (HOST.obj) HOST.obj.position.set(...HOST_POS);
+  if (HOST.obj) { HOST.obj.position.set(...HOST_POS); HOST.obj.rotation.y = LOOK_ROOM_YAW; }
   hostPlay('Idle', { loop: true, fadeMs: 300 });
 }
 
@@ -655,6 +667,8 @@ function myPlayerIndex() { return state ? state.players.findIndex(p => p.phone =
 // ---------------------------------------------------------------- shared render (both TV and phones read the same `state`)
 function renderGame() {
   if (!state) return;
+  // turn the host to address the (now centred) question card while one's up, otherwise face the room
+  if (NET.mode === 'host') HOST.faceYaw = (state.phase === 'question' || state.phase === 'reveal') ? LOOK_SCREEN_YAW : LOOK_ROOM_YAW;
   $('podiums').innerHTML = state.players.map((p, i) => {
     const hit = state.phase === 'reveal' && state.hitPlayer === p.id;
     const cls = hit ? 'wrong' : state.phase === 'reveal' && p.lastCorrect === true ? 'correct' : state.phase === 'reveal' && p.lastCorrect === false ? 'wrong' : '';
@@ -740,6 +754,10 @@ if (NET.mode === 'host') {
   $('unsnap').onclick = () => { myPhoto.set(null); showPhoto(); netSend({ t: 'photo', photo: null }); };
   showPhoto();
   $('phoneJoin').onclick = () => { const n = cleanName($('phoneName').value); lsSet('quizName', n); netSend({ t: 'hello', name: n, photo: myPhoto.get() || undefined }); };
+  // the TV owns game state and only pushes a fresh snapshot on phase changes, not every tick - without
+  // its own clock the phone's countdown would freeze at whatever number was showing when the last
+  // snapshot arrived, so re-render locally on the same cadence the TV uses for its own dial
+  setInterval(() => { if (state && (state.phase === 'question' || state.phase === 'reveal')) renderQuestion(); }, 300);
 } else {
   $('btnTv').onclick = () => { location.href = location.pathname + '?tv'; };
   $('btnJoinToggle').onclick = () => $('joinCard').classList.toggle('hidden');
@@ -815,6 +833,27 @@ function addTruss(scene) {
     spot.position.set(f.x, y - 0.4, 6); spot.target.position.set(f.x * 0.3, 0, -1);
     scene.add(spot); scene.add(spot.target);
   }
+}
+// tiered rows of simple dark silhouettes behind the stage, standing in for a studio audience
+// watching the taping - cheap geometry, kept dim/backlit so they read as a crowd rather than props
+function addAudience(scene) {
+  const group = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: 0x0f0a1f, roughness: 0.95 });
+  const bodyGeo = new THREE.CapsuleGeometry(0.26, 0.5, 4, 8);
+  const headGeo = new THREE.SphereGeometry(0.2, 8, 8);
+  const rows = 4, perRow = 17;
+  for (let r = 0; r < rows; r++) {
+    const z = -9.6 - r * 1.15, y = 1.0 + r * 0.62;
+    for (let i = 0; i < perRow; i++) {
+      const x = -8.8 + (17.6 * i) / (perRow - 1) + (Math.random() - 0.5) * 0.35;
+      const zz = z + (Math.random() - 0.5) * 0.3;
+      const body = new THREE.Mesh(bodyGeo, mat); body.position.set(x, y, zz);
+      const head = new THREE.Mesh(headGeo, mat); head.position.set(x, y + 0.5, zz);
+      group.add(body, head);
+    }
+  }
+  scene.add(group);
+  return group;
 }
 function addConfetti(scene, count = 50) {
   const colors = COLS.map(c => new THREE.Color(c));
@@ -924,6 +963,7 @@ function initStage() {
 
   addNeonRings(scene);
   addTruss(scene);
+  addAudience(scene);
   const marqueeBulbs = addMarqueeLights(scene);
   const marqueeSignBulbs = addStarburstMarquee(scene);
   const confetti = addConfetti(scene);
@@ -936,6 +976,7 @@ function initStage() {
     extraConfettiCount = 0;
   }
   HOST.clearExtraConfetti = clearExtraConfetti;
+  HOST.showConfetti = () => { for (const p of confetti) p.mesh.visible = true; };
 
   const key = new THREE.PointLight(0xffffff, 55, 30); key.position.set(0, 8, 4); scene.add(key);
   const rim = new THREE.PointLight(0xff2fd6, 34, 30); rim.position.set(-6, 5, -4); scene.add(rim);
@@ -948,6 +989,8 @@ function initStage() {
   const hostLight = new THREE.SpotLight(0xfff6ff, 220, 20, Math.PI / 4.5, 0.35);
   hostLight.position.set(HOST_POS[0], 9, HOST_POS[2] + 5); hostLight.target.position.set(...HOST_POS);
   scene.add(hostLight); scene.add(hostLight.target);
+  // remembered so the dark-startup/flashing intro can dim everything and then restore it exactly
+  const BASE_LIGHT = { key: key.intensity, rim: rim.intensity, amb: amb.intensity, hemi: hemi.intensity, cyan: cyanAccent.intensity, orange: orangeAccent.intensity, host: hostLight.intensity };
 
   // Several clips (Dead, All_Night_Dance, ...) were authored with large horizontal
   // root-motion on the Hips bone, meant for a character travelling across a stage.
@@ -999,27 +1042,55 @@ function initStage() {
 
   // ---- opening-scene choreography: he's off-frame when the lobby first appears, then walks on and
   // dances through the opening track while players join, before returning to his usual gameplay spot
+  // ramps an <audio>'s volume down to 0 over `ms`, instead of letting the track just cut off
+  function fadeOutAudio(audio, ms) {
+    const v0 = audio.volume, t0 = performance.now();
+    const id = setInterval(() => {
+      const k = Math.min(1, (performance.now() - t0) / ms);
+      audio.volume = v0 * (1 - k);
+      if (k >= 1) { clearInterval(id); try { audio.pause(); } catch (e) {} }
+    }, 50);
+  }
+  const TRACK_MS = 34392; // length of buzzing.mp3 - drives the fallback timers if playback events don't fire
   function startOpeningSequence() {
     HOST.openingActive = true;
+    HOST.lightPhase = 'dark'; // stage opens dark; the render loop ramps it back up as the cues below fire
+    for (const p of confetti) p.mesh.visible = false; // and silent/confetti-free until the big reveal
     const audio = new Audio('buzzing.mp3'); audio.volume = 0.85;
     HOST.audio = audio;
-    let walked = false, wound = false;
+    let flashed = false, confettiOn = false, walked = false, wound = false;
+    const startFlash = () => { if (!HOST.openingActive || flashed) return; flashed = true; HOST.lightPhase = 'flash'; };
+    const startConfetti = () => {
+      if (!HOST.openingActive || confettiOn) return; confettiOn = true;
+      for (const p of confetti) p.mesh.visible = true;
+      burstExtraConfetti(90);
+    };
     const walkOn = () => {
       if (!HOST.openingActive || walked) return; walked = true;
-      HOST.partying = true; burstExtraConfetti();
-      hostWalkTo(0, HOST_POS[2], 3000, hostDanceLoop);
+      startFlash(); startConfetti(); // in case the walk-on timer fires before the earlier cues did
+      HOST.partying = true;
+      hostWalkTo(0, HOST_POS[2], () => { HOST.lightPhase = 'full'; HOST.faceYaw = LOOK_ROOM_YAW; hostDanceLoop(); });
     };
     const windDown = () => {
       if (!HOST.openingActive || wound) return; wound = true;
       HOST.partying = false; clearExtraConfetti();
-      hostWalkTo(HOST_POS[0], HOST_POS[2], 2600, () => hostPlay('Idle', { loop: true, fadeMs: 450 }));
+      fadeOutAudio(audio, 2500);
+      hostWalkTo(HOST_POS[0], HOST_POS[2], () => { HOST.faceYaw = LOOK_ROOM_YAW; hostPlay('Idle', { loop: true, fadeMs: 450 }); });
       HOST.openingActive = false;
     };
-    audio.addEventListener('timeupdate', () => { if (audio.currentTime >= 10) walkOn(); });
+    audio.addEventListener('timeupdate', () => {
+      const ct = audio.currentTime;
+      if (ct >= 3) startFlash();
+      if (ct >= 6) startConfetti();
+      if (ct >= 10) walkOn();
+      if (audio.duration && ct >= audio.duration - 2.5) windDown();
+    });
     audio.addEventListener('ended', windDown);
-    audio.play().catch(() => {}); // autoplay can be blocked; the timers below still run the show
+    audio.play().catch(() => {}); // autoplay can be blocked; the timers below still run the show regardless
+    setTimeout(startFlash, 3300);
+    setTimeout(startConfetti, 6300);
     setTimeout(walkOn, 10300);
-    setTimeout(windDown, 35000);
+    setTimeout(windDown, TRACK_MS - 2500);
   }
 
   new GLTFLoader().load('/host.glb', gltf => {
@@ -1048,13 +1119,24 @@ function initStage() {
     t += 0.004; camera.position.x = Math.sin(t) * 0.6; camera.lookAt(0, 1.5, 0);
     const dt = clock.getDelta();
     if (HOST.mixer) HOST.mixer.update(dt);
-    // advance the host's walk-on / walk-back tween, if one is in progress
+    // advance the host's walk-on / walk-back tween, if one is in progress, easing in and out of it
+    // rather than moving at a constant speed (which read as robotic/sliding)
     if (HOST.walk) {
       const w = HOST.walk;
-      const k = Math.min(1, (performance.now() - w.t0) / w.dur);
+      const kRaw = Math.min(1, (performance.now() - w.t0) / w.dur);
+      const k = kRaw * kRaw * (3 - 2 * kRaw); // smoothstep
       HOST.obj.position.x = w.x0 + (w.x1 - w.x0) * k;
       HOST.obj.position.z = w.z0 + (w.z1 - w.z0) * k;
-      if (k >= 1) { HOST.walk = null; if (w.onArrive) w.onArrive(); }
+      if (kRaw >= 1) { HOST.walk = null; if (w.onArrive) w.onArrive(); }
+    }
+    // turn the whole model smoothly toward wherever it currently ought to be facing (the room, the
+    // question card, or - while walking - the direction of travel), on top of whatever the clip itself
+    // is doing with the hips/spine
+    if (HOST.obj) {
+      const targetYaw = HOST.faceYaw;
+      let d = targetYaw - HOST.obj.rotation.y;
+      d = Math.atan2(Math.sin(d), Math.cos(d)); // shortest way round, no wraparound spin
+      HOST.obj.rotation.y += d * Math.min(1, dt * 5);
     }
     const tw = performance.now() / 500;
     for (const b of marqueeBulbs.concat(marqueeSignBulbs)) {
@@ -1062,16 +1144,26 @@ function initStage() {
       b.mat.emissiveIntensity = v;
       b.glow.material.opacity = 0.4 + 0.5 * v;
     }
-    // extra strobe during the opening dance; otherwise the lights sit at their normal steady levels
-    if (HOST.partying) {
+    // the opening sequence's own light show: dark and silent, then strobing as the host walks on,
+    // then settling into the normal, fully-lit look once he arrives and the game is under way
+    if (HOST.lightPhase === 'dark') {
+      key.intensity = 0; hostLight.intensity = 0; rim.intensity = 0;
+      cyanAccent.intensity = 0; orangeAccent.intensity = 0;
+      amb.intensity = 0.05; hemi.intensity = 0.05;
+    } else if (HOST.lightPhase === 'flash') {
       const flick = 0.5 + 0.5 * Math.sin(performance.now() / 70);
-      cyanAccent.intensity = 20 + flick * 40;
-      orangeAccent.intensity = 16 + (1 - flick) * 36;
-      rim.intensity = 34 + Math.sin(performance.now() / 55) * 20;
-    } else if (cyanAccent.intensity !== 20 || orangeAccent.intensity !== 16 || rim.intensity !== 34) {
-      cyanAccent.intensity = 20; orangeAccent.intensity = 16; rim.intensity = 34;
+      key.intensity = 0; hostLight.intensity = 0; // keep him a silhouette until the full reveal
+      rim.intensity = flick * 70;
+      cyanAccent.intensity = flick * 70;
+      orangeAccent.intensity = (1 - flick) * 65;
+      amb.intensity = 0.1 + flick * 0.15; hemi.intensity = 0.1 + (1 - flick) * 0.15;
+    } else if (key.intensity !== BASE_LIGHT.key || rim.intensity !== BASE_LIGHT.rim || cyanAccent.intensity !== BASE_LIGHT.cyan) {
+      key.intensity = BASE_LIGHT.key; hostLight.intensity = BASE_LIGHT.host; rim.intensity = BASE_LIGHT.rim;
+      cyanAccent.intensity = BASE_LIGHT.cyan; orangeAccent.intensity = BASE_LIGHT.orange;
+      amb.intensity = BASE_LIGHT.amb; hemi.intensity = BASE_LIGHT.hemi;
     }
     for (const p of confetti) {
+      if (!p.mesh.visible) continue;
       p.mesh.position.y -= p.fall * dt;
       if (p.mesh.position.y < 0) p.mesh.position.y = 10 + Math.random() * 2;
       p.mesh.rotation.x += p.spin * dt;
