@@ -420,10 +420,14 @@ function initStage() {
   // drift would carry him clean out of frame during playback. Strip the X/Z
   // translation from the Hips track (keep Y so vertical motion like jumps/falls
   // still reads, and keep all rotations) so every clip plays in place.
+  // Note: GLTFLoader sanitizes node names when building track targets, so the
+  // Hips bone's track name comes through as "mixamorigHips.position" / ".quaternion"
+  // - WITHOUT the colon the raw glTF node name has ("mixamorig:Hips"). A colon-based
+  // match here silently matches nothing and makes this whole function a no-op.
   function stripRootDrift(clip) {
     for (const track of clip.tracks) {
       if (!track.name.endsWith('.position')) continue;
-      if (!track.name.startsWith('mixamorig:Hips')) continue;
+      if (!track.name.startsWith('mixamorigHips')) continue;
       const vals = track.values;
       const x0 = vals[0], z0 = vals[2];
       for (let i = 0; i < vals.length; i += 3) { vals[i] = x0; vals[i + 2] = z0; }
@@ -443,7 +447,7 @@ function initStage() {
     const maxRad = THREE.MathUtils.degToRad(maxDeg);
     for (const track of clip.tracks) {
       if (!track.name.endsWith('.quaternion')) continue;
-      if (!track.name.startsWith('mixamorig:Hips')) continue;
+      if (!track.name.startsWith('mixamorigHips')) continue;
       const vals = track.values;
       const q = new THREE.Quaternion(), qc = new THREE.Quaternion();
       for (let i = 0; i < vals.length; i += 4) {
