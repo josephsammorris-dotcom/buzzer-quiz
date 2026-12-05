@@ -792,12 +792,25 @@ function addAudience(scene) {
   for (let r = 0; r < rows; r++) {
     const topY = (r + 1) * rowHeight;
     const rowZ = baseZ - r * rowDepth - rowDepth * 0.42; // standing toward the front of their own step
+    // jitter is generated for one half of the row and mirrored onto the other half, so the crowd
+    // fills the stand evenly left-to-right (a symmetric seating block) while each seat still gets
+    // its own independently random person, height and pose
+    const half = Math.ceil(perRow / 2);
+    const xJitter = [], zJitter = [];
+    for (let j = 0; j < half; j++) { xJitter[j] = (Math.random() - 0.5) * 0.4; zJitter[j] = (Math.random() - 0.5) * (rowDepth * 0.3); }
     for (let i = 0; i < perRow; i++) {
-      const x = -9 + (18 * i) / (perRow - 1) + (Math.random() - 0.5) * 0.4;
-      const zz = rowZ + (Math.random() - 0.5) * (rowDepth * 0.3);
+      const mirrorI = perRow - 1 - i;
+      const j = Math.min(i, mirrorI);
+      const xj = i <= mirrorI ? xJitter[j] : -xJitter[j];
+      const x = -9 + (18 * i) / (perRow - 1) + xj;
+      const zz = rowZ + zJitter[j];
       const s = 0.86 + Math.random() * 0.3;
       const tex = variants[(Math.random() * variants.length) | 0];
-      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+      // dimmed and slightly cool-tinted so the crowd reads as sitting in the house lights rather than
+      // under the same hot stage light as the host - this also quietly hides texture seams at a glance
+      const rowDim = 0.74 - r * 0.045;
+      const dim = rowDim * (0.88 + Math.random() * 0.2);
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, color: new THREE.Color(dim, dim, dim * 1.06) });
       const sprite = new THREE.Sprite(mat);
       const height = 1.5 * s, width = height * (tex.image.width / tex.image.height);
       sprite.scale.set(width, height, 1);
@@ -805,7 +818,9 @@ function addAudience(scene) {
       const baseY = topY + height / 2; // feet on the step surface, cutout centred above it
       sprite.position.set(x, baseY, zz);
       scene.add(sprite);
-      people.push({ sprite, baseY, phase: Math.random() * Math.PI * 2 });
+      // phase/jumpChance drive the per-person idle sway and occasional little hop in the render loop,
+      // so the crowd keeps moving rather than reading as a static photo once the pose is set
+      people.push({ sprite, baseY, baseX: x, phase: Math.random() * Math.PI * 2, swayAmt: 0.012 + Math.random() * 0.012, jumpT: 0, jumpChance: 0.4 + Math.random() * 0.8 });
     }
   }
   return people;
@@ -1258,10 +1273,20 @@ function initStage() {
       b.mat.emissiveIntensity = v;
       b.glow.material.opacity = 0.4 + 0.5 * v;
     }
-    // a little idle bob through the crowd so it doesn't read as a static block of mannequins
+    // idle bob + sway through the crowd, plus the occasional little hop, so it reads as a living
+    // audience rather than a static block of cutouts - the hop uses its own timer per person so a
+    // handful are always mid-jump at any moment rather than everyone bobbing in lockstep
     const tCrowd = performance.now() / 900;
     for (const p of audience) {
-      p.sprite.position.y = p.baseY + Math.sin(tCrowd + p.phase) * 0.025;
+      if (p.jumpT > 0) {
+        p.jumpT -= dt / 0.45; // ~0.45s hop up and back down
+        if (p.jumpT < 0) p.jumpT = 0;
+      } else if (Math.random() < dt * p.jumpChance * 0.1) {
+        p.jumpT = 1;
+      }
+      const hop = p.jumpT > 0 ? Math.sin(p.jumpT * Math.PI) * 0.16 : 0;
+      p.sprite.position.y = p.baseY + Math.sin(tCrowd + p.phase) * 0.025 + hop;
+      p.sprite.position.x = p.baseX + Math.sin(tCrowd * 0.55 + p.phase) * p.swayAmt;
     }
     // the wall orbs drift slowly up and down so they read as floating rather than stuck in place
     const tOrb = performance.now() / 1400;
@@ -1293,12 +1318,13 @@ function initStage() {
       cyanAccent.intensity = BASE_LIGHT.cyan; orangeAccent.intensity = BASE_LIGHT.orange; floorFill.intensity = BASE_LIGHT.floor;
       amb.intensity = BASE_LIGHT.amb; hemi.intensity = BASE_LIGHT.hemi;
     }
+    const confettiSpeedMul = HOST.openingActive ? 2 : 1; // falls twice as fast while the opening track plays
     for (const p of confetti) {
       if (!p.mesh.visible) continue;
-      p.mesh.position.y -= p.fall * dt;
+      p.mesh.position.y -= p.fall * confettiSpeedMul * dt;
       if (p.mesh.position.y < 0) p.mesh.position.y = 10 + Math.random() * 2;
-      p.mesh.rotation.x += p.spin * dt;
-      p.mesh.rotation.z += p.spin * dt * 0.7;
+      p.mesh.rotation.x += p.spin * confettiSpeedMul * dt;
+      p.mesh.rotation.z += p.spin * confettiSpeedMul * dt * 0.7;
     }
     renderer.render(scene, camera); requestAnimationFrame(loop);
   })();
