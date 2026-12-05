@@ -45,7 +45,7 @@ async function generate(category, count, type) {
   const prompt = type === 'current'
     ? `Write ${count} multiple-choice quiz questions in the category "${category}", about genuinely recent, well-known events, releases or results (the kind a general audience would follow) rather than obscure trivia. Avoid anything likely to change or go stale within a few months.`
     : `Write ${count} multiple-choice quiz questions in the category "${category}", general-knowledge level, evergreen facts (not time-sensitive). Mix easy and medium difficulty.`;
-  const sys = 'You write quiz questions for a party trivia game. Reply with ONLY a JSON array, no prose, no markdown fences. Each item: {"question": string, "answers": [string,string,string,string], "correctIndex": 0-3, "difficulty": 1-3}. Exactly one correct answer per question, four plausible, non-overlapping answers, concise question text.';
+  const sys = 'You write quiz questions for a party trivia game. Reply with ONLY a JSON array, no prose, no markdown fences. Each item: {"question": string, "answers": [string,string,string,string], "correctIndex": 0-3, "difficulty": 1-3, "imageQuery": string|null}. Exactly one correct answer per question, four plausible, non-overlapping answers, concise question text. "imageQuery" is the title of the Wikipedia article for the single clearest visual subject of the question (a person, place, film, animal, landmark, flag, etc.) - e.g. "Harrison Ford", "Eiffel Tower", "Bengal tiger" - exactly as it would appear as a Wikipedia page title, so a screenshot/photo of that subject makes sense next to the question. Use null when the question has no single clear visual subject (e.g. "which decade did X happen").';
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
@@ -60,6 +60,7 @@ async function generate(category, count, type) {
     answers: Array.isArray(q.answers) && q.answers.length === 4 ? q.answers.map(String) : null,
     correct_index: Number.isInteger(q.correctIndex) ? q.correctIndex : null,
     difficulty: [1, 2, 3].includes(q.difficulty) ? q.difficulty : 2,
+    image_query: q.imageQuery ? String(q.imageQuery).trim() : null,
     type
   })).filter(q => q.question && q.answers && q.correct_index !== null);
 }

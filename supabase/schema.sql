@@ -10,6 +10,9 @@ create table if not exists questions (
   type text not null default 'historical' check (type in ('historical', 'current')),
   value integer,                     -- only used by rounds like Big Points; null elsewhere
   source_date date,                  -- for 'current' questions: the news/event date it's drawn from
+  image_query text,                  -- a short, Wikipedia-article-like subject name (e.g. "Harrison Ford") the
+                                      -- client looks up at display time via Wikipedia's summary API for a photo;
+                                      -- null if the question has no clear single visual subject
   created_at timestamptz not null default now(),
   times_used integer not null default 0,
   last_used_at timestamptz

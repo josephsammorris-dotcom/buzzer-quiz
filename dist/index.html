@@ -29,22 +29,30 @@
   /* the host stands in the left ~38% of the screen on TV screens; content keeps clear of him */
   #tvLobby, #gameView{padding-left:38vw}
   @media (max-aspect-ratio: 4/3){ #tvLobby, #gameView{padding-left:0} }
-  .podiums{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;padding:10px}
-  .podium{background:rgba(0,0,0,.5);border:2px solid var(--gold);border-radius:12px;padding:8px 14px;min-width:92px;text-align:center}
-  .podium .nm{font-weight:700;font-size:.9em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:120px}
-  .podium .sc{font-size:1.3em;color:var(--gold);font-weight:800}
-  .podium.correct{border-color:#6fd66f;box-shadow:0 0 14px #6fd66f88}
+  .podiums{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;padding:14px 10px}
+  .podium{position:relative;--pcolor:#f0b92d;background:linear-gradient(180deg,rgba(40,10,14,.92),rgba(10,0,2,.88));border:2px solid rgba(255,255,255,.25);border-top:5px solid var(--pcolor);border-radius:10px;padding:10px 16px 12px;min-width:112px;text-align:center;box-shadow:0 4px 10px rgba(0,0,0,.4),inset 0 0 0 1px rgba(255,255,255,.05)}
+  .podium .nm{font-weight:700;font-size:.85em;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px;color:var(--ink);text-transform:uppercase}
+  .podium .sc{font-size:1.6em;color:var(--pcolor);font-weight:800;font-variant-numeric:tabular-nums;text-shadow:0 0 10px rgba(255,255,255,.15)}
+  .podium.correct{border-color:#6fd66f;box-shadow:0 0 18px #6fd66f99}
   .podium.wrong{border-color:#d66f6f}
-  .qcard{background:rgba(10,0,2,.72);border:2px solid var(--gold);border-radius:16px;margin:12px auto;padding:20px;max-width:720px;width:calc(100% - 32px);text-align:center}
-  .qcat{color:var(--gold);text-transform:uppercase;letter-spacing:.1em;font-size:.8em}
-  .qtext{font-size:1.5em;margin:10px 0;font-weight:700}
-  .answers{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
-  .answers button{background:rgba(255,255,255,.1);color:var(--ink);text-align:left;padding:14px;border:2px solid rgba(255,255,255,.2)}
-  .answers button.mine{border-color:var(--gold)}
+  .qcard{position:relative;background:radial-gradient(ellipse at 50% 0%,rgba(122,20,32,.55),rgba(10,0,2,.88));border:3px solid var(--gold);border-radius:20px;margin:12px auto;padding:26px 24px 22px;max-width:760px;width:calc(100% - 32px);text-align:center;box-shadow:0 0 0 1px rgba(240,185,45,.3),0 0 40px rgba(240,185,45,.25),0 10px 30px rgba(0,0,0,.5)}
+  .qcard::before,.qcard::after{content:'';position:absolute;top:10px;width:10px;height:10px;border-radius:50%;background:var(--gold);box-shadow:0 0 8px 2px rgba(240,185,45,.8)}
+  .qcard::before{left:14px}
+  .qcard::after{right:14px}
+  .qcat{color:var(--gold);text-transform:uppercase;letter-spacing:.15em;font-size:.82em;font-weight:700;text-shadow:0 0 10px rgba(240,185,45,.4)}
+  .qtext{font-size:1.6em;margin:10px 0 16px;font-weight:800;line-height:1.3;text-shadow:0 2px 4px rgba(0,0,0,.5)}
+  .qImgWrap{margin:0 auto 16px;max-width:420px;border:3px solid var(--gold);border-radius:14px;overflow:hidden;aspect-ratio:16/10;box-shadow:0 0 20px rgba(240,185,45,.3),0 6px 16px rgba(0,0,0,.5);background:rgba(0,0,0,.4)}
+  .qImgWrap img{width:100%;height:100%;object-fit:cover;display:block}
+  .answers{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+  .answers button{display:flex;align-items:center;gap:12px;background:rgba(255,255,255,.08);color:var(--ink);text-align:left;padding:12px 16px;border:2px solid rgba(255,255,255,.2);border-radius:12px;font-size:1.05em;transition:background .15s,border-color .15s}
+  .answers button .badge{flex:0 0 auto;width:30px;height:30px;border-radius:50%;background:var(--bcolor,#888);box-shadow:inset 0 0 0 2px rgba(255,255,255,.35),0 0 8px rgba(0,0,0,.4)}
+  .answers button.mine{border-color:var(--gold);background:rgba(240,185,45,.12)}
   .answers button.rightAns{background:#2f6b2f;border-color:#6fd66f}
   .answers button.wrongAns{background:#6b2f2f;border-color:#d66f6f}
-  .timer{height:6px;background:rgba(255,255,255,.15);border-radius:4px;margin-top:14px;overflow:hidden}
-  .timer i{display:block;height:100%;background:var(--gold)}
+  .qDialWrap{display:flex;justify-content:center;margin-top:18px}
+  .qDial{position:relative;width:64px;height:64px;border-radius:50%;background:conic-gradient(var(--gold) calc(var(--pct,100)*1%),rgba(255,255,255,.15) 0)}
+  .qDial::before{content:'';position:absolute;inset:5px;border-radius:50%;background:radial-gradient(circle,rgba(10,0,2,.95),rgba(40,10,14,.9));box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
+  .qDial span{position:relative;z-index:1;display:flex;width:100%;height:100%;align-items:center;justify-content:center;font-weight:800;font-size:1.2em;color:var(--ink)}
   .stakeRow{display:flex;align-items:center;gap:10px;margin:10px 0}
   .stakeRow input[type=range]{flex:1}
   #netBar{position:fixed;top:0;left:0;right:0;text-align:center;padding:4px;background:rgba(0,0,0,.6);font-size:.85em;z-index:5}
@@ -97,11 +105,12 @@
       <div id="questionCard" class="qcard hidden">
         <div class="qcat" id="qCat"></div>
         <div class="qtext" id="qText"></div>
+        <div class="qImgWrap hidden" id="qImgWrap"><img id="qImgPic" alt=""></div>
         <div class="stakeRow hidden" id="stakeRow">
           <span>Stake:</span><input type="range" id="stakeSlider" min="0" max="1000" step="50" value="0"><b id="stakeVal">0</b>
         </div>
         <div class="answers" id="qAnswers"></div>
-        <div class="timer"><i id="qTimerBar" style="width:100%"></i></div>
+        <div class="qDialWrap"><div class="qDial" id="qDial" style="--pct:100"><span id="qDialNum">0</span></div></div>
       </div>
       <div id="recapCard" class="qcard hidden"><h2>Leaderboard</h2><div id="recapList"></div></div>
       <div id="finishedCard" class="qcard hidden"><h2>Final standings</h2><div id="finishedList"></div></div>
@@ -299,26 +308,26 @@
   // A small starter bank so the game is playable with zero setup. Not meant to be the long-term source —
   // real volume and freshness (current affairs) comes from Supabase, kept topped up by the generation Action.
   const FALLBACK = [
-    { category: 'General Knowledge', question: 'How many sides does a hexagon have?', answers: ['5', '6', '7', '8'], correctIndex: 1 },
-    { category: 'General Knowledge', question: 'What is the capital of Australia?', answers: ['Sydney', 'Melbourne', 'Canberra', 'Perth'], correctIndex: 2 },
-    { category: 'Sport', question: 'How many players are on a football (soccer) team on the pitch at once?', answers: ['9', '10', '11', '12'], correctIndex: 2 },
-    { category: 'Sport', question: 'In which sport would you perform a "slam dunk"?', answers: ['Volleyball', 'Basketball', 'Handball', 'Netball'], correctIndex: 1 },
-    { category: 'Music', question: 'Which instrument has 88 keys?', answers: ['Organ', 'Piano', 'Accordion', 'Harpsichord'], correctIndex: 1 },
-    { category: 'Music', question: 'Which decade did punk rock emerge in the UK?', answers: ['1950s', '1960s', '1970s', '1980s'], correctIndex: 2 },
-    { category: 'Film & TV', question: 'Who directed "Jaws" (1975)?', answers: ['George Lucas', 'Steven Spielberg', 'Martin Scorsese', 'Francis Ford Coppola'], correctIndex: 1 },
-    { category: 'Film & TV', question: 'What is the name of the coffee shop in "Friends"?', answers: ['Central Perk', 'The Grind', 'Java Joe’s', 'Coffee Bean'], correctIndex: 0 },
-    { category: 'History', question: 'In which year did the Second World War end?', answers: ['1943', '1944', '1945', '1946'], correctIndex: 2 },
-    { category: 'History', question: 'Who was the first Prime Minister of the United Kingdom?', answers: ['William Pitt', 'Robert Walpole', 'Winston Churchill', 'Benjamin Disraeli'], correctIndex: 1 },
-    { category: 'Geography', question: 'Which is the longest river in the world?', answers: ['Amazon', 'Yangtze', 'Mississippi', 'Nile'], correctIndex: 3 },
-    { category: 'Geography', question: 'Which country has the most time zones?', answers: ['Russia', 'USA', 'France', 'China'], correctIndex: 2 },
-    { category: 'Science & Nature', question: 'What gas do plants absorb from the atmosphere for photosynthesis?', answers: ['Oxygen', 'Nitrogen', 'Carbon dioxide', 'Hydrogen'], correctIndex: 2 },
-    { category: 'Science & Nature', question: 'What is the chemical symbol for gold?', answers: ['Go', 'Gd', 'Au', 'Ag'], correctIndex: 2 },
-    { category: 'Food & Drink', question: 'Which country does the dish "paella" originate from?', answers: ['Italy', 'Spain', 'Portugal', 'Greece'], correctIndex: 1 },
-    { category: 'Food & Drink', question: 'What type of pastry is used to make profiteroles?', answers: ['Shortcrust', 'Puff', 'Filo', 'Choux'], correctIndex: 3 },
-    { category: 'Showbiz & Celebrity', question: 'Which actor played Iron Man in the Marvel Cinematic Universe?', answers: ['Chris Evans', 'Chris Hemsworth', 'Robert Downey Jr.', 'Mark Ruffalo'], correctIndex: 2 },
-    { category: 'Showbiz & Celebrity', question: 'Which singer is known as the "Queen of Pop"?', answers: ['Whitney Houston', 'Madonna', 'Mariah Carey', 'Celine Dion'], correctIndex: 1 },
-    { category: 'Art & Literature', question: 'Who wrote "Pride and Prejudice"?', answers: ['Charlotte Brontë', 'Emily Brontë', 'Jane Austen', 'George Eliot'], correctIndex: 2 },
-    { category: 'Art & Literature', question: 'Who painted the "Mona Lisa"?', answers: ['Michelangelo', 'Raphael', 'Leonardo da Vinci', 'Donatello'], correctIndex: 2 }
+    { category: 'General Knowledge', question: 'How many sides does a hexagon have?', answers: ['5', '6', '7', '8'], correctIndex: 1, imageQuery: 'Hexagon' },
+    { category: 'General Knowledge', question: 'What is the capital of Australia?', answers: ['Sydney', 'Melbourne', 'Canberra', 'Perth'], correctIndex: 2, imageQuery: 'Canberra' },
+    { category: 'Sport', question: 'How many players are on a football (soccer) team on the pitch at once?', answers: ['9', '10', '11', '12'], correctIndex: 2, imageQuery: 'Association football' },
+    { category: 'Sport', question: 'In which sport would you perform a "slam dunk"?', answers: ['Volleyball', 'Basketball', 'Handball', 'Netball'], correctIndex: 1, imageQuery: 'Slam dunk' },
+    { category: 'Music', question: 'Which instrument has 88 keys?', answers: ['Organ', 'Piano', 'Accordion', 'Harpsichord'], correctIndex: 1, imageQuery: 'Piano' },
+    { category: 'Music', question: 'Which decade did punk rock emerge in the UK?', answers: ['1950s', '1960s', '1970s', '1980s'], correctIndex: 2, imageQuery: null },
+    { category: 'Film & TV', question: 'Who directed "Jaws" (1975)?', answers: ['George Lucas', 'Steven Spielberg', 'Martin Scorsese', 'Francis Ford Coppola'], correctIndex: 1, imageQuery: 'Steven Spielberg' },
+    { category: 'Film & TV', question: 'What is the name of the coffee shop in "Friends"?', answers: ['Central Perk', 'The Grind', 'Java Joe’s', 'Coffee Bean'], correctIndex: 0, imageQuery: 'Friends' },
+    { category: 'History', question: 'In which year did the Second World War end?', answers: ['1943', '1944', '1945', '1946'], correctIndex: 2, imageQuery: 'Victory in Europe Day' },
+    { category: 'History', question: 'Who was the first Prime Minister of the United Kingdom?', answers: ['William Pitt', 'Robert Walpole', 'Winston Churchill', 'Benjamin Disraeli'], correctIndex: 1, imageQuery: 'Robert Walpole' },
+    { category: 'Geography', question: 'Which is the longest river in the world?', answers: ['Amazon', 'Yangtze', 'Mississippi', 'Nile'], correctIndex: 3, imageQuery: 'Nile' },
+    { category: 'Geography', question: 'Which country has the most time zones?', answers: ['Russia', 'USA', 'France', 'China'], correctIndex: 2, imageQuery: 'Flag of France' },
+    { category: 'Science & Nature', question: 'What gas do plants absorb from the atmosphere for photosynthesis?', answers: ['Oxygen', 'Nitrogen', 'Carbon dioxide', 'Hydrogen'], correctIndex: 2, imageQuery: 'Photosynthesis' },
+    { category: 'Science & Nature', question: 'What is the chemical symbol for gold?', answers: ['Go', 'Gd', 'Au', 'Ag'], correctIndex: 2, imageQuery: 'Gold' },
+    { category: 'Food & Drink', question: 'Which country does the dish "paella" originate from?', answers: ['Italy', 'Spain', 'Portugal', 'Greece'], correctIndex: 1, imageQuery: 'Paella' },
+    { category: 'Food & Drink', question: 'What type of pastry is used to make profiteroles?', answers: ['Shortcrust', 'Puff', 'Filo', 'Choux'], correctIndex: 3, imageQuery: 'Profiterole' },
+    { category: 'Showbiz & Celebrity', question: 'Which actor played Iron Man in the Marvel Cinematic Universe?', answers: ['Chris Evans', 'Chris Hemsworth', 'Robert Downey Jr.', 'Mark Ruffalo'], correctIndex: 2, imageQuery: 'Robert Downey Jr.' },
+    { category: 'Showbiz & Celebrity', question: 'Which singer is known as the "Queen of Pop"?', answers: ['Whitney Houston', 'Madonna', 'Mariah Carey', 'Celine Dion'], correctIndex: 1, imageQuery: 'Madonna (entertainer)' },
+    { category: 'Art & Literature', question: 'Who wrote "Pride and Prejudice"?', answers: ['Charlotte Brontë', 'Emily Brontë', 'Jane Austen', 'George Eliot'], correctIndex: 2, imageQuery: 'Jane Austen' },
+    { category: 'Art & Literature', question: 'Who painted the "Mona Lisa"?', answers: ['Michelangelo', 'Raphael', 'Leonardo da Vinci', 'Donatello'], correctIndex: 2, imageQuery: 'Mona Lisa' }
   ];
 
   function shuffle(rng, arr) {
@@ -339,7 +348,7 @@
           const res = await fetch(url, { headers: { apikey: supa.anonKey, Authorization: 'Bearer ' + supa.anonKey } });
           if (!res.ok) continue;
           const rows = await res.json();
-          for (const r of rows) all.push({ id: r.id, category: r.category, question: r.question, answers: r.answers, correctIndex: r.correct_index, value: r.value || null });
+          for (const r of rows) all.push({ id: r.id, category: r.category, question: r.question, answers: r.answers, correctIndex: r.correct_index, value: r.value || null, imageQuery: r.image_query || null });
         }
         if (all.length) return shuffle(rng, all).slice(0, count);
       } catch (e) { /* fall through to local bank */ }
@@ -373,6 +382,31 @@ const $ = id => document.getElementById(id);
 const E = QuizEngine, Q = QuizQuestions;
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const COLS = ['#f0b92d', '#6fd6c6', '#e06fae', '#6f9fd6', '#d6a66f', '#9fd66f', '#d66f6f', '#b06fd6'];
+const ANSWER_COLS = ['#2f6fe0', '#e8821c', '#36a94a', '#f0c419'];
+const IMG_CACHE = {};
+let lastQImgKey = null;
+function loadQuestionImage(q) {
+  const key = (q && (q.id != null ? q.id : q.question)) || null;
+  if (key === lastQImgKey) return;
+  lastQImgKey = key;
+  const wrap = $('qImgWrap'), pic = $('qImgPic');
+  if (!q || !q.imageQuery) { wrap.classList.add('hidden'); pic.src = ''; return; }
+  if (IMG_CACHE[q.imageQuery] !== undefined) {
+    const src = IMG_CACHE[q.imageQuery];
+    if (src) { pic.src = src; wrap.classList.remove('hidden'); } else { wrap.classList.add('hidden'); }
+    return;
+  }
+  wrap.classList.add('hidden');
+  fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(q.imageQuery)}`)
+    .then(r => r.ok ? r.json() : null)
+    .then(data => {
+      const src = data && ((data.thumbnail && data.thumbnail.source) || (data.originalimage && data.originalimage.source)) || null;
+      IMG_CACHE[q.imageQuery] = src;
+      if (key !== lastQImgKey) return; // a newer question has since loaded
+      if (src) { pic.src = src; wrap.classList.remove('hidden'); }
+    })
+    .catch(() => { IMG_CACHE[q.imageQuery] = null; });
+}
 
 // Set these to use Supabase; leave blank to run entirely on the local fallback question bank.
 const SUPA = { url: 'https://ebzumqffgggivczgbxcw.supabase.co', anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVienVtcWZmZ2dnaXZjemdieGN3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM5MDQyNzMsImV4cCI6MjEwOTQ4MDI3M30._lUOoFiQymrxX5fEnEra2vKujpeUqNZxJd2_ytA5FgY' };
@@ -546,7 +580,7 @@ function renderGame() {
   $('podiums').innerHTML = state.players.map((p, i) => {
     const hit = state.phase === 'reveal' && state.hitPlayer === p.id;
     const cls = hit ? 'wrong' : state.phase === 'reveal' && p.lastCorrect === true ? 'correct' : state.phase === 'reveal' && p.lastCorrect === false ? 'wrong' : '';
-    return `<div class="podium ${cls}" style="border-color:${COLS[i % COLS.length]}"><div class="nm">${esc(p.name)}${hit ? ' 🥧' : ''}</div><div class="sc">${p.score}</div></div>`;
+    return `<div class="podium ${cls}" style="--pcolor:${COLS[i % COLS.length]}"><div class="nm">${esc(p.name)}${hit ? ' 🥧' : ''}</div><div class="sc">${p.score}</div></div>`;
   }).join('');
   $('introCard').classList.toggle('hidden', state.phase !== 'intro');
   if (state.phase === 'intro') $('introTitle').textContent = roundTitle(state.round ? state.round.type : (state.rounds[state.roundIndex] || {}).type);
@@ -575,7 +609,8 @@ function renderQuestion() {
     let cls = '';
     if (revealing) cls = i === q.correctIndex ? 'rightAns' : (myAnswer && myAnswer.index === i ? 'wrongAns' : '');
     else if (myAnswer && myAnswer.index === i) cls = 'mine';
-    return `<button class="${cls}" data-i="${i}" ${NET.mode !== 'player' || myAnswer || revealing ? 'disabled' : ''}>${esc(a)}</button>`;
+    const bc = ANSWER_COLS[i % ANSWER_COLS.length];
+    return `<button class="${cls}" data-i="${i}" style="--bcolor:${bc}" ${NET.mode !== 'player' || myAnswer || revealing ? 'disabled' : ''}><span class="badge"></span><span>${esc(a)}</span></button>`;
   }).join('');
   if (NET.mode === 'player' && !myAnswer && !revealing) {
     $('qAnswers').querySelectorAll('button').forEach(b => b.onclick = () => {
@@ -586,7 +621,10 @@ function renderQuestion() {
   }
   const dur = revealing ? 1 : Math.max(0, state.deadline - Date.now());
   const total = ROUND_MS[type] || 12000;
-  $('qTimerBar').style.width = Math.max(0, Math.min(100, (dur / total) * 100)) + '%';
+  const pct = Math.max(0, Math.min(100, (dur / total) * 100));
+  $('qDial').style.setProperty('--pct', pct);
+  $('qDialNum').textContent = revealing ? '' : Math.ceil(dur / 1000);
+  if (NET.mode === 'host') loadQuestionImage(q);
 }
 $('stakeSlider').oninput = () => { $('stakeVal').textContent = $('stakeSlider').value; };
 
