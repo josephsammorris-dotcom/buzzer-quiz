@@ -576,49 +576,6 @@ function addNeonRings(scene) {
     scene.add(ring);
   }
 }
-// an overhead lighting rig: a box-truss lattice (front/back/side rails, a second cross-bar, and
-// diagonal corner braces) carrying a dense cluster of coloured can lights, each with a soft
-// translucent beam shaft falling toward the stage - built to read as a proper rig, not just a
-// single bar of spotlights
-function addTruss(scene) {
-  // this camera is fairly low and close to the floor, so anything hung directly above the stage
-  // at a realistic rig height sits well above the top of its view - pushing the whole rig back
-  // over the audience (and only moderately overhead rather than near the ceiling) keeps it inside
-  // frame while still reading as a proper hanging lighting rig, with the fixtures angled forward
-  // to throw their beams down over the stage
-  const y = 7.5, frontZ = -6.5, backZ = -11.8, midZ = -9.15;
-  const mat = new THREE.MeshStandardMaterial({ color: 0x1a1a22, roughness: 0.6, metalness: 0.7 });
-  const front = new THREE.Mesh(new THREE.BoxGeometry(20, 0.32, 0.32), mat); front.position.set(0, y, frontZ); scene.add(front);
-  const back = front.clone(); back.position.z = backZ; scene.add(back);
-  const mid = front.clone(); mid.position.z = midZ; scene.add(mid);
-  const sideLen = backZ - frontZ;
-  const left = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, Math.abs(sideLen)), mat);
-  left.position.set(-9.8, y, (frontZ + backZ) / 2); scene.add(left);
-  const right = left.clone(); right.position.x = 9.8; scene.add(right);
-  for (const dx of [-8, 8]) {
-    const brace = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 4.6), mat);
-    brace.position.set(dx, y, frontZ - 2.3); brace.rotation.x = Math.PI / 5.2; scene.add(brace);
-  }
-  const fixtureSpecs = [
-    { x: -8, color: 0xffffff }, { x: -6, color: 0xff2fd6 }, { x: -4, color: 0x2fe0ff }, { x: -2, color: 0xffb13f },
-    { x: 0, color: 0xffffff }, { x: 2, color: 0x9b5cff }, { x: 4, color: 0xffb13f }, { x: 6, color: 0x2fe0ff }, { x: 8, color: 0xff2fd6 }
-  ];
-  const lensY = y - 0.66;
-  for (const f of fixtureSpecs) {
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 0.5, 12), mat);
-    body.position.set(f.x, y - 0.4, frontZ); scene.add(body);
-    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.2, 12), new THREE.MeshStandardMaterial({ color: 0x000000, emissive: f.color, emissiveIntensity: 1.6 }));
-    lens.position.set(f.x, lensY, frontZ); lens.rotation.x = -Math.PI / 2; scene.add(lens);
-    const beamMat = new THREE.MeshBasicMaterial({ color: f.color, transparent: true, opacity: 0.09, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
-    const beam = new THREE.Mesh(new THREE.ConeGeometry(1.1, 6.4, 20, 1, true), beamMat);
-    beam.position.set(f.x, lensY - 3.2, frontZ + 1.6); beam.rotation.x = -0.26; scene.add(beam);
-    // intensity kept modest even with 9 fixtures now sharing the floor - stacked at full strength
-    // they blew the centre of the floor out to flat white instead of nine distinct colour pools
-    const spot = new THREE.SpotLight(f.color, 16, 24, Math.PI / 6.5, 0.4, 1.3);
-    spot.position.set(f.x, y - 0.4, frontZ); spot.target.position.set(f.x * 0.55, 0, 3);
-    scene.add(spot); scene.add(spot.target);
-  }
-}
 function drawStar(ctx, cx, cy, spikes, outerR, innerR) {
   let rot = (Math.PI / 2) * 3;
   const step = Math.PI / spikes;
@@ -674,22 +631,114 @@ function makePodiumPanelTexture() {
   ctx.fill(); ctx.stroke();
   return new THREE.CanvasTexture(c);
 }
+// a transparent panel of wall graphics - scattered stars, a big centrepiece star, an exclamation
+// mark, a swirl and a gear - echoing the collage of shapes decorating the studio walls in the
+// reference image, drawn straight onto a see-through canvas so it reads as wall decoration rather
+// than a solid sign
+function makeWallDecorTexture(variant) {
+  const w = 900, h = 700;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, w, h);
+  const palette = ['#ff2fd6', '#2fe0ff', '#ffb13f', '#9b5cff', '#ffe84d', '#4dffb0'];
+
+  for (let i = 0; i < 10; i++) {
+    const sx = Math.random() * w, sy = Math.random() * h * 0.9;
+    ctx.fillStyle = palette[i % palette.length]; ctx.globalAlpha = 0.5 + Math.random() * 0.3;
+    drawStar(ctx, sx, sy, 5, 10 + Math.random() * 14, 5 + Math.random() * 6); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  ctx.fillStyle = '#ffd23f'; ctx.strokeStyle = palette[variant % palette.length]; ctx.lineWidth = 6;
+  drawStar(ctx, w * (variant === 0 ? 0.72 : 0.28), h * 0.28, 5, 100, 42);
+  ctx.fill(); ctx.stroke();
+
+  ctx.save();
+  ctx.translate(w * (variant === 0 ? 0.22 : 0.78), h * 0.62);
+  ctx.rotate(variant === 0 ? -0.18 : 0.18);
+  ctx.fillStyle = '#2fe0ff'; ctx.strokeStyle = '#ff2fd6'; ctx.lineWidth = 6;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(-20, -140, 40, 110, 18); else ctx.rect(-20, -140, 40, 110);
+  ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, 0, 24, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(w * 0.5, h * 0.86);
+  ctx.strokeStyle = palette[(variant + 2) % palette.length]; ctx.lineWidth = 10; ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let a = 0; a < Math.PI * 3.4; a += 0.1) {
+    const r = 6 + a * 9;
+    const px = Math.cos(a) * r, py = Math.sin(a) * r * 0.6;
+    if (a === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(w * 0.5, h * 0.1);
+  ctx.fillStyle = palette[(variant + 4) % palette.length]; ctx.globalAlpha = 0.85;
+  const teeth = 8, rOuter = 48, rInner = 34, rHole = 16;
+  ctx.beginPath();
+  for (let i = 0; i < teeth * 2; i++) {
+    const a = (Math.PI * 2 * i) / (teeth * 2);
+    const r = i % 2 === 0 ? rOuter : rInner;
+    const px = Math.cos(a) * r, py = Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.closePath(); ctx.fill();
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.beginPath(); ctx.arc(0, 0, rHole, 0, Math.PI * 2); ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.restore();
+  ctx.globalAlpha = 1;
+
+  return new THREE.CanvasTexture(c);
+}
+// side-wall set-dressing echoing the reference image: a graphics panel on each side wall (stars,
+// an exclamation mark, a swirl, a gear) plus a few softly glowing floating orbs
+function addWallDecor(scene) {
+  const specs = [
+    { x: -9.6, y: 4.6, z: -6.2, ry: 0.4, variant: 0 },
+    { x: 9.6, y: 4.6, z: -6.2, ry: -0.4, variant: 1 }
+  ];
+  for (const s of specs) {
+    const tex = makeWallDecorTexture(s.variant);
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 4.4), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+    panel.position.set(s.x, s.y, s.z); panel.rotation.y = s.ry;
+    scene.add(panel);
+  }
+  const glowTex = makeGlowTexture();
+  const orbSpecs = [
+    { x: -8.6, y: 3.0, z: -4.3, r: 0.32, color: 0xbfaaff }, { x: -10.3, y: 5.6, z: -7.4, r: 0.22, color: 0x8fe8ff },
+    { x: 8.8, y: 2.8, z: -4.6, r: 0.3, color: 0xffd9a8 }, { x: 10.2, y: 5.8, z: -7.1, r: 0.2, color: 0xff9fe0 }
+  ];
+  const orbs = [];
+  for (const o of orbSpecs) {
+    const mat = new THREE.MeshStandardMaterial({ color: o.color, transparent: true, opacity: 0.4, roughness: 0.2, metalness: 0.1, emissive: o.color, emissiveIntensity: 0.35 });
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(o.r, 14, 14), mat);
+    mesh.position.set(o.x, o.y, o.z); scene.add(mesh);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: o.color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    glow.scale.setScalar(o.r * 4.5); glow.position.copy(mesh.position); scene.add(glow);
+    orbs.push({ mesh, glow, baseY: o.y, phase: Math.random() * Math.PI * 2 });
+  }
+  return orbs;
+}
 // a two-tier round riser with a neon rim, a striped/starred lectern front panel and a small
 // star-topped "HOST" marquee, plus a mic stand off to one side - sits just in front of the host's
 // own mark (HOST_POS) so he reads as standing at a podium rather than floating in open space
 function addHostPodium(scene) {
   const [hx, , hz] = HOST_POS;
-  // directly on the host's own mark, only a touch closer to camera than he stands - his depth is
-  // already confirmed to be comfortably in frame, and the visible frustum narrows the closer
-  // something sits to the camera, so a bigger forward offset here was enough to crop it off-screen
-  const cx = hx, cz = hz + 0.3;
+  // pushed forward enough, and shrunk small enough, that its own footprint clears the spot the
+  // host actually stands on - it previously overlapped his mark so his feet rendered inside it
+  const cx = hx, cz = hz + 0.6;
   const baseMat = new THREE.MeshStandardMaterial({ color: 0x241450, roughness: 0.55, metalness: 0.25 });
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.32, 0.18, 24), baseMat);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.58, 0.18, 24), baseMat);
   base.position.set(cx, 0.09, cz); scene.add(base);
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 1.04, 0.15, 24), baseMat);
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.46, 0.15, 24), baseMat);
   top.position.set(cx, 0.25, cz); scene.add(top);
   const ringMat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff2fd6, emissiveIntensity: 1.2 });
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.04, 0.04, 10, 32), ringMat);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.035, 10, 32), ringMat);
   ring.rotation.x = Math.PI / 2; ring.position.set(cx, 0.33, cz); scene.add(ring);
 
   const standMat = new THREE.MeshStandardMaterial({ color: 0x2a2030, roughness: 0.6, metalness: 0.3 });
@@ -735,9 +784,14 @@ function addAudience(scene) {
   const group = new THREE.Group();
   const bodyColors = [0x1b1430, 0x2a1020, 0x101c2e, 0x1c2a14, 0x241428, 0x16181c, 0x241a0c].map(c => new THREE.Color(c));
   const skinColors = [0x6b4a36, 0x8a6248, 0xc79a6b, 0xe0b58c, 0x4a3326, 0xd8a878].map(c => new THREE.Color(c));
+  const hairColors = [0x0c0a08, 0x2b1a10, 0x5c3a1e, 0x9c8458, 0xc9c0b0, 0x6b6560].map(c => new THREE.Color(c));
   const bodyGeo = new THREE.CapsuleGeometry(0.26, 0.5, 4, 8);
   const headGeo = new THREE.SphereGeometry(0.2, 10, 10);
-  const armGeo = new THREE.CapsuleGeometry(0.07, 0.38, 4, 6);
+  // a flattened cap over just the crown of the head, not a full sphere, so it reads as hair rather
+  // than a second head stacked on the first
+  const hairGeo = new THREE.SphereGeometry(0.21, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.58);
+  const eyeGeo = new THREE.SphereGeometry(0.022, 6, 6);
+  const armGeo = new THREE.CapsuleGeometry(0.065, 0.36, 4, 6);
   const perRow = 18;
   const people = [];
   for (let r = 0; r < rows; r++) {
@@ -758,11 +812,33 @@ function addAudience(scene) {
       const head = new THREE.Mesh(headGeo, headMat);
       head.position.set(x, headY, zz); head.scale.setScalar(s);
       group.add(body, head);
-      if (Math.random() < 0.22) { // a cheering hand in the air here and there
+      // hair (most people get a cap of it; a few go bald) and a pair of small dark eye dots facing
+      // roughly toward the stage, so the heads read as faces rather than plain balls
+      if (Math.random() < 0.85) {
+        const hair = new THREE.Mesh(hairGeo, new THREE.MeshStandardMaterial({ color: hairColors[(Math.random() * hairColors.length) | 0], roughness: 0.85 }));
+        hair.position.set(x, headY + 0.03 * s, zz); hair.scale.setScalar(s * 1.03); hair.rotation.y = body.rotation.y;
+        group.add(hair);
+      }
+      const faceYaw = body.rotation.y;
+      const eyeMat = new THREE.MeshStandardMaterial({ color: 0x1a1410, roughness: 0.4 });
+      for (const eSide of [-1, 1]) {
+        const eye = new THREE.Mesh(eyeGeo, eyeMat);
+        const ex = x + Math.cos(faceYaw) * 0.09 * s * eSide, ez = zz + Math.sin(faceYaw) * 0.09 * s * eSide + 0.17 * s;
+        eye.position.set(ex, headY + 0.02 * s, ez); eye.scale.setScalar(s);
+        group.add(eye);
+      }
+      // a resting arm down each side, so the crowd reads as full bodies rather than armless
+      // torsos - occasionally one swaps to a raised, cheering pose instead
+      for (const side of [-1, 1]) {
+        const raised = Math.random() < 0.22;
         const arm = new THREE.Mesh(armGeo, bodyMat);
-        const side = Math.random() < 0.5 ? -1 : 1;
-        arm.position.set(x + side * 0.22 * s, bodyY + 0.28 * s, zz);
-        arm.rotation.z = side * 0.55;
+        if (raised) {
+          arm.position.set(x + side * 0.22 * s, bodyY + 0.28 * s, zz);
+          arm.rotation.z = side * 0.55;
+        } else {
+          arm.position.set(x + side * 0.29 * s, bodyY - 0.08 * s, zz);
+          arm.rotation.z = side * 0.08;
+        }
         group.add(arm);
       }
       people.push({ body, head, baseY: bodyY, headY, phase: Math.random() * Math.PI * 2 });
@@ -878,12 +954,12 @@ function initStage() {
   back.position.y = 5; scene.add(back);
 
   addNeonRings(scene);
-  addTruss(scene);
+  const wallOrbs = addWallDecor(scene);
   addHostPodium(scene);
   const audience = addAudience(scene);
   const marqueeBulbs = addMarqueeLights(scene);
   const marqueeSignBulbs = addStarburstMarquee(scene);
-  const BASE_CONFETTI_COUNT = 50;
+  const BASE_CONFETTI_COUNT = 90;
   const confetti = addConfetti(scene, BASE_CONFETTI_COUNT);
   // an extra burst of confetti for the lobby's opening dance (added/removed around the base set)
   let extraConfettiCount = 0;
@@ -900,19 +976,25 @@ function initStage() {
   HOST.clearExtraConfetti = clearExtraConfetti;
   HOST.showConfetti = () => { for (const p of confetti) p.mesh.visible = true; };
 
-  const key = new THREE.PointLight(0xffffff, 55, 30); key.position.set(0, 8, 4); scene.add(key);
-  const rim = new THREE.PointLight(0xff2fd6, 34, 30); rim.position.set(-6, 5, -4); scene.add(rim);
-  const amb = new THREE.AmbientLight(0x30185a, 1.2); scene.add(amb);
-  const hemi = new THREE.HemisphereLight(0x8fe8ff, 0x2a0f55, 0.55); scene.add(hemi);
-  const cyanAccent = new THREE.PointLight(0x2fe0ff, 20, 18); cyanAccent.position.set(8, 3, -4); scene.add(cyanAccent);
-  const orangeAccent = new THREE.PointLight(0xffb13f, 16, 18); orangeAccent.position.set(-8, 3, -3); scene.add(orangeAccent);
+  // nudged up from their original values to make up for the floor fill light the (now removed)
+  // overhead rig's own spotlights used to contribute
+  const key = new THREE.PointLight(0xffffff, 68, 32); key.position.set(0, 8, 4); scene.add(key);
+  const rim = new THREE.PointLight(0xff2fd6, 42, 32); rim.position.set(-6, 5, -4); scene.add(rim);
+  const amb = new THREE.AmbientLight(0x30185a, 1.55); scene.add(amb);
+  const hemi = new THREE.HemisphereLight(0x8fe8ff, 0x2a0f55, 0.75); scene.add(hemi);
+  const cyanAccent = new THREE.PointLight(0x2fe0ff, 26, 20); cyanAccent.position.set(8, 3, -4); scene.add(cyanAccent);
+  const orangeAccent = new THREE.PointLight(0xffb13f, 22, 20); orangeAccent.position.set(-8, 3, -3); scene.add(orangeAccent);
+  // a plain overhead fill light for the dance floor itself - not modelled as any visible rig, just
+  // compensating for the floor-level fill the old truss's own spotlights used to contribute now
+  // that it's gone
+  const floorFill = new THREE.PointLight(0xffffff, 95, 24, 1.4); floorFill.position.set(0, 6.5, 1); scene.add(floorFill);
   // the host is the main character: large, close to camera, parked in the left third of every TV screen
   // during gameplay (HOST_POS/HOST_OFFSTAGE are module-level - see the host-character section above)
   const hostLight = new THREE.SpotLight(0xfff6ff, 220, 20, Math.PI / 4.5, 0.35);
   hostLight.position.set(HOST_POS[0], 9, HOST_POS[2] + 5); hostLight.target.position.set(...HOST_POS);
   scene.add(hostLight); scene.add(hostLight.target);
   // remembered so the dark-startup/flashing intro can dim everything and then restore it exactly
-  const BASE_LIGHT = { key: key.intensity, rim: rim.intensity, amb: amb.intensity, hemi: hemi.intensity, cyan: cyanAccent.intensity, orange: orangeAccent.intensity, host: hostLight.intensity };
+  const BASE_LIGHT = { key: key.intensity, rim: rim.intensity, amb: amb.intensity, hemi: hemi.intensity, cyan: cyanAccent.intensity, orange: orangeAccent.intensity, host: hostLight.intensity, floor: floorFill.intensity };
 
   // Several clips (Dead, All_Night_Dance, ...) were authored with large horizontal
   // root-motion on the Hips bone, meant for a character travelling across a stage.
@@ -996,7 +1078,7 @@ function initStage() {
       // reveal the base confetti, dropping it in from above the frame rather than mid-air, and add
       // enough extra to bring the total to 4x the normal count while the track plays
       for (const p of confetti) { p.mesh.visible = true; p.mesh.position.y = 15 + Math.random() * 6; }
-      burstExtraConfetti(BASE_CONFETTI_COUNT * 3, true);
+      burstExtraConfetti(BASE_CONFETTI_COUNT * 5, true);
     };
     const walkOn = () => {
       if (!HOST.openingActive || walked) return; walked = true;
@@ -1071,7 +1153,9 @@ function initStage() {
       d = Math.atan2(Math.sin(d), Math.cos(d)); // shortest way round, no wraparound spin
       HOST.obj.rotation.y += d * Math.min(1, dt * 5);
     }
-    const tw = performance.now() / 500;
+    // the marquee bulbs chase at a normal lazy pace, but during the opening's strobe phase they
+    // kick up to a hard, fast blink right along with the room lights
+    const tw = performance.now() / (HOST.lightPhase === 'flash' ? 90 : 500);
     for (const b of marqueeBulbs.concat(marqueeSignBulbs)) {
       const v = 0.55 + 0.45 * Math.sin(tw + b.phase);
       b.mat.emissiveIntensity = v;
@@ -1084,22 +1168,34 @@ function initStage() {
       p.body.position.y = p.baseY + bob;
       p.head.position.y = p.headY + bob;
     }
+    // the wall orbs drift slowly up and down so they read as floating rather than stuck in place
+    const tOrb = performance.now() / 1400;
+    for (const o of wallOrbs) {
+      const y = o.baseY + Math.sin(tOrb + o.phase) * 0.18;
+      o.mesh.position.y = y; o.glow.position.y = y;
+    }
     // the opening sequence's own light show: dark and silent, then strobing as the host walks on,
     // then settling into the normal, fully-lit look once he arrives and the game is under way
     if (HOST.lightPhase === 'dark') {
       key.intensity = 0; hostLight.intensity = 0; rim.intensity = 0;
-      cyanAccent.intensity = 0; orangeAccent.intensity = 0;
+      cyanAccent.intensity = 0; orangeAccent.intensity = 0; floorFill.intensity = 0;
       amb.intensity = 0.05; hemi.intensity = 0.05;
     } else if (HOST.lightPhase === 'flash') {
-      const flick = 0.5 + 0.5 * Math.sin(performance.now() / 70);
-      key.intensity = 0; hostLight.intensity = 0; // keep him a silhouette until the full reveal
-      rim.intensity = flick * 70;
-      cyanAccent.intensity = flick * 70;
-      orangeAccent.intensity = (1 - flick) * 65;
-      amb.intensity = 0.1 + flick * 0.15; hemi.intensity = 0.1 + (1 - flick) * 0.15;
+      // a harder, faster strobe than before: a sharp on/off pulse (not just a smooth fade) layered
+      // under the colour crossfade, plus an occasional bright white snap for extra punch
+      const t = performance.now();
+      const flick = 0.5 + 0.5 * Math.sin(t / 55);
+      const strobe = Math.sin(t / 48) > 0.2 ? 1 : 0.1;
+      const snap = (Math.sin(t / 211) > 0.93) ? 1 : 0;
+      key.intensity = snap * 90; hostLight.intensity = snap * 140; // a brief white flash-bulb snap
+      rim.intensity = flick * strobe * 95;
+      cyanAccent.intensity = (1 - flick) * strobe * 95;
+      orangeAccent.intensity = flick * strobe * 85;
+      floorFill.intensity = strobe * BASE_LIGHT.floor;
+      amb.intensity = 0.08 + strobe * 0.22; hemi.intensity = 0.08 + (1 - strobe) * 0.22;
     } else if (key.intensity !== BASE_LIGHT.key || rim.intensity !== BASE_LIGHT.rim || cyanAccent.intensity !== BASE_LIGHT.cyan) {
       key.intensity = BASE_LIGHT.key; hostLight.intensity = BASE_LIGHT.host; rim.intensity = BASE_LIGHT.rim;
-      cyanAccent.intensity = BASE_LIGHT.cyan; orangeAccent.intensity = BASE_LIGHT.orange;
+      cyanAccent.intensity = BASE_LIGHT.cyan; orangeAccent.intensity = BASE_LIGHT.orange; floorFill.intensity = BASE_LIGHT.floor;
       amb.intensity = BASE_LIGHT.amb; hemi.intensity = BASE_LIGHT.hemi;
     }
     for (const p of confetti) {
