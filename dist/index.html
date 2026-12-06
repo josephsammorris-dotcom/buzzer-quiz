@@ -1085,18 +1085,24 @@ function makePersonTexture() {
   const hairColor = hairColors[(Math.random() * hairColors.length) | 0];
   const clothes = Math.random() < 0.78 ? everydayColors[(Math.random() * everydayColors.length) | 0] : funColors[(Math.random() * funColors.length) | 0];
   const pants = pantsColors[(Math.random() * pantsColors.length) | 0];
-  const hairStyle = ['bald', 'short', 'short', 'long', 'bun'][(Math.random() * 5) | 0];
-  const raisedSide = Math.random() < 0.3 ? (Math.random() < 0.5 ? -1 : 1) : 0;
+  const hairStyle = ['bald', 'short', 'short', 'long', 'bun', 'ponytail', 'cap'][(Math.random() * 7) | 0];
+  const wearsGlasses = Math.random() < 0.18;
+  // three possible poses instead of just "arm up or not" - a clapping pose reads clearly as an
+  // engaged crowd member even at a distance, matching a real audience's mix of gestures
+  const poseRoll = Math.random();
+  const pose = poseRoll < 0.3 ? 'raised' : poseRoll < 0.55 ? 'clap' : 'normal';
+  const raisedSide = pose === 'raised' ? (Math.random() < 0.5 ? -1 : 1) : 0;
 
-  // a full standing figure (head to feet), not just a bust, so the crowd reads as people standing
-  // on the risers rather than floating torsos
-  const w = 240, h = 640;
+  // drawn at 2x the old resolution so the crowd holds up to a closer look - everything below is in
+  // these doubled units (SC folded into every constant rather than scaling a shared transform, so
+  // stroke widths and curve radii stay crisp rather than blurring under a canvas-level scale)
+  const w = 480, h = 1280;
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const ctx = c.getContext('2d');
   const cx = w / 2;
-  const headCy = 62, headRx = 34, headRy = 40; // a smaller head keeps proportions adult, not toddler-ish
-  const shY = headCy + headRy + 26; // shoulder line
-  const hipY = 330, legBottomY = 580, footY = 605;
+  const headCy = 124, headRx = 68, headRy = 80; // a smaller head keeps proportions adult, not toddler-ish
+  const shY = headCy + headRy + 52; // shoulder line
+  const hipY = 660, legBottomY = 1160, footY = 1210;
 
   function darken(hex, amt) {
     const n = parseInt(hex.slice(1), 16);
@@ -1105,104 +1111,150 @@ function makePersonTexture() {
   }
 
   // legs and feet first (bottom layer)
-  const legGrad = ctx.createLinearGradient(cx - 50, 0, cx + 50, 0);
+  const legGrad = ctx.createLinearGradient(cx - 100, 0, cx + 100, 0);
   legGrad.addColorStop(0, darken(pants, 30)); legGrad.addColorStop(0.5, pants); legGrad.addColorStop(1, darken(pants, 30));
   ctx.fillStyle = legGrad;
   for (const side of [-1, 1]) {
     ctx.beginPath();
-    ctx.moveTo(cx + side * 10, hipY);
-    ctx.lineTo(cx + side * 38, hipY + 10);
-    ctx.quadraticCurveTo(cx + side * 42, (hipY + legBottomY) / 2, cx + side * 34, legBottomY);
-    ctx.lineTo(cx + side * 12, legBottomY);
+    ctx.moveTo(cx + side * 20, hipY);
+    ctx.lineTo(cx + side * 76, hipY + 20);
+    ctx.quadraticCurveTo(cx + side * 84, (hipY + legBottomY) / 2, cx + side * 68, legBottomY);
+    ctx.lineTo(cx + side * 24, legBottomY);
     ctx.closePath(); ctx.fill();
   }
   ctx.fillStyle = '#15121a';
   for (const side of [-1, 1]) {
-    ctx.beginPath(); ctx.ellipse(cx + side * 23, (legBottomY + footY) / 2 + 6, 20, 14, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx + side * 46, (legBottomY + footY) / 2 + 12, 40, 28, 0, 0, Math.PI * 2); ctx.fill();
   }
 
   // torso: a shaded, tapered shape rather than a flat fill, so it reads as a rounded body - kept
   // notably narrower than before so the arms land clearly outside it instead of being swallowed
-  const torsoGrad = ctx.createLinearGradient(cx - 48, 0, cx + 48, 0);
+  const torsoGrad = ctx.createLinearGradient(cx - 96, 0, cx + 96, 0);
   torsoGrad.addColorStop(0, darken(clothes, 40)); torsoGrad.addColorStop(0.5, clothes); torsoGrad.addColorStop(1, darken(clothes, 40));
   ctx.fillStyle = torsoGrad;
   ctx.beginPath();
-  ctx.moveTo(cx - 46, shY);
-  ctx.quadraticCurveTo(cx - 54, (shY + hipY) / 2, cx - 44, hipY + 8);
-  ctx.lineTo(cx + 44, hipY + 8);
-  ctx.quadraticCurveTo(cx + 54, (shY + hipY) / 2, cx + 46, shY);
-  ctx.quadraticCurveTo(cx, shY - 16, cx - 46, shY);
+  ctx.moveTo(cx - 92, shY);
+  ctx.quadraticCurveTo(cx - 108, (shY + hipY) / 2, cx - 88, hipY + 16);
+  ctx.lineTo(cx + 88, hipY + 16);
+  ctx.quadraticCurveTo(cx + 108, (shY + hipY) / 2, cx + 92, shY);
+  ctx.quadraticCurveTo(cx, shY - 32, cx - 92, shY);
   ctx.fill();
+  // a thin collar line and a couple of buttons - cheap detail that reads as "a shirt", not a blob
+  ctx.strokeStyle = darken(clothes, 55); ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(cx - 14, shY + 4); ctx.lineTo(cx, shY + 30); ctx.lineTo(cx + 14, shY + 4); ctx.stroke();
+  ctx.fillStyle = darken(clothes, 70);
+  for (const by of [shY + 70, shY + 130, shY + 190]) { ctx.beginPath(); ctx.arc(cx, by, 3.5, 0, Math.PI * 2); ctx.fill(); }
 
-  // arms drawn on top of (and clearly outside) the torso silhouette
-  for (const side of [-1, 1]) {
-    if (side === raisedSide) continue;
-    ctx.fillStyle = clothes;
-    ctx.beginPath();
-    ctx.ellipse(cx + side * 60, shY + 70, 17, 78, side * 0.08, 0, Math.PI * 2);
-    ctx.fill();
+  if (pose === 'clap') {
+    // both forearms bending in to meet at the chest, hands overlapping at the centre - a clear,
+    // readable "clapping" silhouette rather than just two arms hanging at the sides
+    const clapY = shY + 80;
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = clothes;
+      ctx.beginPath();
+      ctx.ellipse(cx + side * 58, shY + 60, 30, 56, side * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.fillStyle = skin;
-    ctx.beginPath(); ctx.ellipse(cx + side * 64, shY + 150, 13, 16, 0, 0, Math.PI * 2); ctx.fill();
-  }
-  if (raisedSide) { // a raised, cheering arm for a slice of the crowd
-    const ang = raisedSide * 0.95, originX = cx + raisedSide * 46, originY = shY + 6, armLen = 72;
-    ctx.fillStyle = clothes;
-    ctx.save(); ctx.translate(originX, originY); ctx.rotate(ang);
-    ctx.beginPath(); ctx.ellipse(0, 0, 16, armLen, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-    // the hand sits at the actual rotated tip of the arm ellipse, not a guessed fixed point, so it
-    // never floats disconnected from the arm at different raise angles
-    const handX = originX + armLen * Math.sin(ang), handY = originY - armLen * Math.cos(ang);
-    ctx.fillStyle = skin;
-    ctx.beginPath(); ctx.ellipse(handX, handY, 13, 15, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx - 10, clapY, 24, 17, -0.2, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx + 10, clapY - 4, 24, 17, 0.2, 0, Math.PI * 2); ctx.fill();
+  } else {
+    // arms drawn on top of (and clearly outside) the torso silhouette
+    for (const side of [-1, 1]) {
+      if (side === raisedSide) continue;
+      ctx.fillStyle = clothes;
+      ctx.beginPath();
+      ctx.ellipse(cx + side * 120, shY + 140, 34, 156, side * 0.08, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = skin;
+      ctx.beginPath(); ctx.ellipse(cx + side * 128, shY + 300, 26, 32, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    if (raisedSide) { // a raised, cheering arm for a slice of the crowd
+      const ang = raisedSide * 0.95, originX = cx + raisedSide * 92, originY = shY + 12, armLen = 144;
+      ctx.fillStyle = clothes;
+      ctx.save(); ctx.translate(originX, originY); ctx.rotate(ang);
+      // the ellipse spans from the shoulder (local origin) out to the hand (local -armLen), rather
+      // than being centred on the shoulder and poking back through the torso the other way
+      ctx.beginPath(); ctx.ellipse(0, -armLen / 2, 28, armLen / 2, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      // the hand sits at the actual rotated tip of the arm ellipse, not a guessed fixed point, so it
+      // never floats disconnected from the arm at different raise angles
+      const handX = originX + armLen * Math.sin(ang), handY = originY - armLen * Math.cos(ang);
+      ctx.fillStyle = skin;
+      ctx.beginPath(); ctx.ellipse(handX, handY, 26, 30, 0, 0, Math.PI * 2); ctx.fill();
+    }
   }
 
   // neck + head
   ctx.fillStyle = darken(skin, 15);
-  ctx.fillRect(cx - 15, headCy + headRy - 12, 30, 34);
-  const headGrad = ctx.createRadialGradient(cx - 11, headCy - 11, 6, cx, headCy, headRx + 8);
+  ctx.fillRect(cx - 30, headCy + headRy - 24, 60, 68);
+  const headGrad = ctx.createRadialGradient(cx - 22, headCy - 22, 12, cx, headCy, headRx + 16);
   headGrad.addColorStop(0, skin); headGrad.addColorStop(1, darken(skin, 35));
   ctx.fillStyle = headGrad;
   ctx.beginPath(); ctx.ellipse(cx, headCy, headRx, headRy, 0, 0, Math.PI * 2); ctx.fill();
+  // a soft outline around the head keeps the face reading as a crisp silhouette rather than
+  // blending into the background at a distance, closer to a "rendered" cartoon look
+  ctx.strokeStyle = darken(skin, 70); ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.ellipse(cx, headCy, headRx, headRy, 0, 0, Math.PI * 2); ctx.stroke();
 
   // hair
   ctx.fillStyle = hairColor;
-  if (hairStyle === 'short' || hairStyle === 'bun') {
-    ctx.beginPath(); ctx.ellipse(cx, headCy - 10, headRx + 2, headRy - 4, 0, Math.PI, Math.PI * 2); ctx.fill();
+  if (hairStyle === 'short' || hairStyle === 'bun' || hairStyle === 'ponytail') {
+    ctx.beginPath(); ctx.ellipse(cx, headCy - 20, headRx + 4, headRy - 8, 0, Math.PI, Math.PI * 2); ctx.fill();
   }
   if (hairStyle === 'long') {
-    ctx.beginPath(); ctx.ellipse(cx, headCy - 10, headRx + 2, headRy - 4, 0, Math.PI, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(cx - headRx + 1, headCy + 20, 10, 34, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(cx + headRx - 1, headCy + 20, 10, 34, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx, headCy - 20, headRx + 4, headRy - 8, 0, Math.PI, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx - headRx + 2, headCy + 40, 20, 68, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx + headRx - 2, headCy + 40, 20, 68, 0, 0, Math.PI * 2); ctx.fill();
   }
   if (hairStyle === 'bun') {
-    ctx.beginPath(); ctx.arc(cx, headCy - headRy - 1, 11, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx, headCy - headRy - 2, 22, 0, Math.PI * 2); ctx.fill();
+  }
+  if (hairStyle === 'ponytail') {
+    ctx.beginPath(); ctx.ellipse(cx + headRx - 6, headCy + 20, 16, 60, 0.3, 0, Math.PI * 2); ctx.fill();
+  }
+  if (hairStyle === 'cap') {
+    // a simple two-tone cap: a dome plus a brim, in a colour independent of the hair itself
+    const capColor = funColors[(Math.random() * funColors.length) | 0];
+    ctx.fillStyle = capColor;
+    ctx.beginPath(); ctx.ellipse(cx, headCy - 22, headRx + 10, headRy - 2, 0, Math.PI, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = darken(capColor, 30);
+    ctx.beginPath(); ctx.ellipse(cx + 18, headCy - 6, 30, 10, -0.1, 0, Math.PI * 2); ctx.fill();
   }
 
   // soft cheek blush for a touch of warmth, then brows, eyes, nose, mouth
   ctx.globalAlpha = 0.18; ctx.fillStyle = '#ff8a6a';
-  ctx.beginPath(); ctx.ellipse(cx - 18, headCy + 10, 8, 5, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(cx + 18, headCy + 10, 8, 5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(cx - 36, headCy + 20, 16, 10, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(cx + 36, headCy + 20, 16, 10, 0, 0, Math.PI * 2); ctx.fill();
   ctx.globalAlpha = 1;
 
-  ctx.strokeStyle = darken(hairColor, -20); ctx.lineWidth = 2.3; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.arc(cx - 13, headCy - 6, 9, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
-  ctx.beginPath(); ctx.arc(cx + 13, headCy - 6, 9, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+  ctx.strokeStyle = darken(hairColor, -20); ctx.lineWidth = 4.6; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(cx - 26, headCy - 12, 18, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx + 26, headCy - 12, 18, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
 
   ctx.fillStyle = '#fff';
-  ctx.beginPath(); ctx.ellipse(cx - 12, headCy + 3, 6, 4.5, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(cx + 12, headCy + 3, 6, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(cx - 24, headCy + 6, 12, 9, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(cx + 24, headCy + 6, 12, 9, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#1a1410';
-  ctx.beginPath(); ctx.arc(cx - 11, headCy + 3, 2.6, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(cx + 13, headCy + 3, 2.6, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx - 22, headCy + 6, 5.2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx + 26, headCy + 6, 5.2, 0, Math.PI * 2); ctx.fill();
 
-  ctx.strokeStyle = darken(skin, 45); ctx.lineWidth = 1.6;
-  ctx.beginPath(); ctx.moveTo(cx - 2, headCy + 6); ctx.quadraticCurveTo(cx, headCy + 15, cx + 3, headCy + 15); ctx.stroke();
+  ctx.strokeStyle = darken(skin, 45); ctx.lineWidth = 3.2;
+  ctx.beginPath(); ctx.moveTo(cx - 4, headCy + 12); ctx.quadraticCurveTo(cx, headCy + 30, cx + 6, headCy + 30); ctx.stroke();
 
-  ctx.strokeStyle = darken(skin, 60); ctx.lineWidth = 2; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(cx - 9, headCy + 24); ctx.quadraticCurveTo(cx, headCy + 29, cx + 9, headCy + 24); ctx.stroke();
+  ctx.strokeStyle = darken(skin, 60); ctx.lineWidth = 4; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(cx - 18, headCy + 48); ctx.quadraticCurveTo(cx, headCy + 58, cx + 18, headCy + 48); ctx.stroke();
 
-  return new THREE.CanvasTexture(c);
+  if (wearsGlasses) {
+    ctx.strokeStyle = '#20181a'; ctx.lineWidth = 3.4;
+    ctx.beginPath(); ctx.ellipse(cx - 24, headCy + 6, 20, 15, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(cx + 24, headCy + 6, 20, 15, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - 4, headCy + 2); ctx.lineTo(cx + 4, headCy + 2); ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 8; // keeps the painted detail crisp instead of blurring at a shallow viewing angle
+  return tex;
 }
 function addConfetti(scene, count = 50) {
   const colors = COLS.map(c => new THREE.Color(c));
