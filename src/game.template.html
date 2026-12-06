@@ -796,10 +796,11 @@ function addAudience(scene) {
     const frontZ = baseZ - r * rowDepth;
     const bandIdx = Math.min(r, textures.length - 1);
     const spriteHeight = riserWidth * bandPixelHeights[bandIdx] / bandSourceWidth;
-    // dimmed and slightly cool-tinted so the crowd reads as sitting in the house lights rather than
-    // under the same hot stage light as the host - also sloped dimmer toward the back rows for depth
-    const dim = 0.72 - r * 0.045;
-    const mat = new THREE.SpriteMaterial({ map: textures[bandIdx], transparent: true, color: new THREE.Color(dim, dim, dim * 1.05) });
+    // only a light, neutral dimming sloped toward the back rows for depth - heavier tinting plus
+    // the old wide edge-feather made the illustration look washed out and filmy, like it was
+    // wrapped in plastic, rather than like a lit crowd
+    const dim = 1 - r * 0.045;
+    const mat = new THREE.SpriteMaterial({ map: textures[bandIdx], transparent: true, color: new THREE.Color(dim, dim, dim) });
     const sprite = new THREE.Sprite(mat);
     sprite.scale.set(riserWidth, spriteHeight, 1);
     if (r >= textures.length) sprite.scale.x *= -1; // mirror the reused back band for a touch of variety
