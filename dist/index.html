@@ -1045,7 +1045,11 @@ function addAudience(scene) {
     // the old wide edge-feather made the illustration look washed out and filmy, like it was
     // wrapped in plastic, rather than like a lit crowd
     const dim = 1 - r * 0.045;
-    const mat = new THREE.SpriteMaterial({ map: textures[bandIdx], transparent: true, color: new THREE.Color(dim, dim, dim) });
+    // the scene's fog (kicks in from z=10, fully blended by z=40) sits squarely across this riser
+    // bank's distance from the camera, and was blending the illustration's color/contrast down
+    // toward the fog color - exactly the washed-out, filmy look being complained about. The
+    // audience should read as crisp illustrated art regardless of distance, so it opts out of fog.
+    const mat = new THREE.SpriteMaterial({ map: textures[bandIdx], transparent: true, color: new THREE.Color(dim, dim, dim), fog: false });
     const sprite = new THREE.Sprite(mat);
     sprite.scale.set(riserWidth, spriteHeight, 1);
     if (r >= textures.length) sprite.scale.x *= -1; // mirror the reused back band for a touch of variety
