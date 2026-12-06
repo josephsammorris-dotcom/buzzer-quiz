@@ -757,14 +757,9 @@ function addHostPodium(scene) {
   const micHead = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.1, 4, 8), new THREE.MeshStandardMaterial({ color: 0x0c0c10, roughness: 0.3, metalness: 0.6 }));
   micHead.rotation.z = Math.PI / 2.2; micHead.position.set(cx + 1.0, 1.03, cz + 0.34); scene.add(micHead);
 }
-// tiered rows of simple dark silhouettes behind the stage, standing in for a studio audience
-// watching the taping - cheap geometry, kept dim/backlit so they read as a crowd rather than props
-// tiered rows of a studio audience behind the stage: varied "clothing" colours, varied heights, a
-// scattering of raised/cheering arms, and (via the returned list) a gentle idle bob animated by the
-// render loop - cheap enough to look like a crowd rather than a block of identical mannequins
 // a proper tiered riser bank behind the stage - stepped platforms (like real bleacher seating) with
-// the audience actually standing ON each step, not floating - plus a thin neon edge strip along each
-// step's front lip so the tiers themselves read clearly in the low light
+// the audience sitting ON each step, not floating - plus a thin neon edge strip along each step's
+// front lip so the tiers themselves read clearly in the low light
 function addAudience(scene) {
   const rows = 6, rowHeight = 0.58, rowDepth = 1.35, riserWidth = 19, baseZ = -8.2;
   const riserMat = new THREE.MeshStandardMaterial({ color: 0x2a2730, roughness: 0.9, metalness: 0.1 });
@@ -781,235 +776,43 @@ function addAudience(scene) {
     scene.add(strip);
   }
 
-  // the crowd used to be built from bare capsule-and-sphere mannequins, which read as blocky toys
-  // rather than people even at a distance. Camera-facing sprite "cutouts" - painted human figures
-  // with real proportions, shading, hair, and faces - read as far more like real people than any
-  // amount of extra primitive geometry would, for a fraction of the draw cost
-  const variants = [];
-  for (let v = 0; v < 16; v++) variants.push(makePersonTexture());
-  const perRow = 18;
+  // The crowd is built from illustrated reference art (supplied by the user) rather than a
+  // procedurally painted cutout - sliced into one widescreen band per tier so each row shows an
+  // actual hand-illustrated audience instead of a generated mannequin. Source art only covers 5
+  // distinct bands; the 6th (back-most, highest) row reuses the back band, mirrored, for variety.
+  // Each band's real pixel height (captured when the art was sliced) keeps its aspect ratio correct
+  // once stretched to the riser's width, instead of being squashed/stretched to a guessed height.
+  const bandPixelHeights = [49, 44, 42, 45, 49];
+  const bandSourceWidth = 820;
+  const loader = new THREE.TextureLoader();
+  const textures = bandPixelHeights.map((_, i) => {
+    const t = loader.load('/audience_row' + i + '.png');
+    t.anisotropy = 8;
+    return t;
+  });
   const people = [];
   for (let r = 0; r < rows; r++) {
     const topY = (r + 1) * rowHeight;
-    const rowZ = baseZ - r * rowDepth - rowDepth * 0.42; // standing toward the front of their own step
-    // jitter is generated for one half of the row and mirrored onto the other half, so the crowd
-    // fills the stand evenly left-to-right (a symmetric seating block) while each seat still gets
-    // its own independently random person, height and pose
-    const half = Math.ceil(perRow / 2);
-    const xJitter = [], zJitter = [];
-    for (let j = 0; j < half; j++) { xJitter[j] = (Math.random() - 0.5) * 0.4; zJitter[j] = (Math.random() - 0.5) * (rowDepth * 0.3); }
-    for (let i = 0; i < perRow; i++) {
-      const mirrorI = perRow - 1 - i;
-      const j = Math.min(i, mirrorI);
-      const xj = i <= mirrorI ? xJitter[j] : -xJitter[j];
-      const x = -9 + (18 * i) / (perRow - 1) + xj;
-      const zz = rowZ + zJitter[j];
-      const s = 0.86 + Math.random() * 0.3;
-      const tex = variants[(Math.random() * variants.length) | 0];
-      // dimmed and slightly cool-tinted so the crowd reads as sitting in the house lights rather than
-      // under the same hot stage light as the host - this also quietly hides texture seams at a glance
-      const rowDim = 0.46 - r * 0.035;
-      const dim = rowDim * (0.85 + Math.random() * 0.2);
-      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, color: new THREE.Color(dim, dim, dim * 1.06) });
-      const sprite = new THREE.Sprite(mat);
-      const height = 1.5 * s, width = height * (tex.image.width / tex.image.height);
-      sprite.scale.set(width, height, 1);
-      if (Math.random() < 0.5) sprite.scale.x *= -1; // mirror some of them for extra variety
-      const baseY = topY + height / 2; // feet on the step surface, cutout centred above it
-      sprite.position.set(x, baseY, zz);
-      scene.add(sprite);
-      // phase/jumpChance drive the per-person idle sway and occasional little hop in the render loop,
-      // so the crowd keeps moving rather than reading as a static photo once the pose is set
-      people.push({ sprite, baseY, baseX: x, phase: Math.random() * Math.PI * 2, swayAmt: 0.012 + Math.random() * 0.012, jumpT: 0, jumpChance: 0.4 + Math.random() * 0.8 });
-    }
+    const frontZ = baseZ - r * rowDepth;
+    const bandIdx = Math.min(r, textures.length - 1);
+    const spriteHeight = riserWidth * bandPixelHeights[bandIdx] / bandSourceWidth;
+    // dimmed and slightly cool-tinted so the crowd reads as sitting in the house lights rather than
+    // under the same hot stage light as the host - also sloped dimmer toward the back rows for depth
+    const dim = 0.72 - r * 0.045;
+    const mat = new THREE.SpriteMaterial({ map: textures[bandIdx], transparent: true, color: new THREE.Color(dim, dim, dim * 1.05) });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(riserWidth, spriteHeight, 1);
+    if (r >= textures.length) sprite.scale.x *= -1; // mirror the reused back band for a touch of variety
+    const baseY = topY + spriteHeight / 2; // feet/seat line sits on the step surface
+    const baseX = 0;
+    const z = frontZ - rowDepth * 0.46;
+    sprite.position.set(baseX, baseY, z);
+    scene.add(sprite);
+    // phase/swayAmt drive a gentle per-row idle sway and bob in the render loop, so the stand still
+    // reads as alive rather than a frozen poster once the illustration is in place
+    people.push({ sprite, baseY, baseX, phase: Math.random() * Math.PI * 2, swayAmt: 0.025 + r * 0.004, jumpT: 0, jumpChance: 0 });
   }
   return people;
-}
-// a painted human bust-and-torso cutout: shaded clothing, a head with hair, eyebrows, eyes, a nose
-// and a mouth, and a pair of arms (one occasionally raised) - drawn once per variant and reused
-// across many sprites, which is what keeps a few hundred of these cheap to render
-function makePersonTexture() {
-  const skinColors = ['#6b4a36', '#8a6248', '#c79a6b', '#e0b58c', '#4a3326', '#d8a878'];
-  const hairColors = ['#0c0a08', '#2b1a10', '#5c3a1e', '#9c8458', '#c9c0b0', '#6b6560'];
-  // mostly ordinary street-clothes colours, with a smaller slice of bright "fan merch" colours
-  // thrown in - an audience that's all neon reads as costumes, not real people in the crowd
-  const everydayColors = ['#4a5568', '#2d3748', '#702459', '#744210', '#1a202c', '#c53030', '#2b6cb0', '#276749', '#6b5b4a', '#8a8a8a'];
-  const funColors = ['#ff2fd6', '#2fe0ff', '#ffb13f', '#9b5cff', '#4dffb0'];
-  const pantsColors = ['#1b1a22', '#26222e', '#2e2436', '#1a2230', '#241a1a'];
-  const skin = skinColors[(Math.random() * skinColors.length) | 0];
-  const hairColor = hairColors[(Math.random() * hairColors.length) | 0];
-  const clothes = Math.random() < 0.78 ? everydayColors[(Math.random() * everydayColors.length) | 0] : funColors[(Math.random() * funColors.length) | 0];
-  const pants = pantsColors[(Math.random() * pantsColors.length) | 0];
-  const hairStyle = ['bald', 'short', 'short', 'long', 'bun', 'ponytail', 'cap'][(Math.random() * 7) | 0];
-  const wearsGlasses = Math.random() < 0.18;
-  // three possible poses instead of just "arm up or not" - a clapping pose reads clearly as an
-  // engaged crowd member even at a distance, matching a real audience's mix of gestures
-  const poseRoll = Math.random();
-  const pose = poseRoll < 0.3 ? 'raised' : poseRoll < 0.55 ? 'clap' : 'normal';
-  const raisedSide = pose === 'raised' ? (Math.random() < 0.5 ? -1 : 1) : 0;
-
-  // drawn at 2x the old resolution so the crowd holds up to a closer look - everything below is in
-  // these doubled units (SC folded into every constant rather than scaling a shared transform, so
-  // stroke widths and curve radii stay crisp rather than blurring under a canvas-level scale)
-  const w = 480, h = 1280;
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const ctx = c.getContext('2d');
-  const cx = w / 2;
-  const headCy = 124, headRx = 68, headRy = 80; // a smaller head keeps proportions adult, not toddler-ish
-  const shY = headCy + headRy + 52; // shoulder line
-  const hipY = 660, legBottomY = 1160, footY = 1210;
-
-  function darken(hex, amt) {
-    const n = parseInt(hex.slice(1), 16);
-    const r = Math.max(0, ((n >> 16) & 255) - amt), g = Math.max(0, ((n >> 8) & 255) - amt), b = Math.max(0, (n & 255) - amt);
-    return `rgb(${r},${g},${b})`;
-  }
-
-  // legs and feet first (bottom layer)
-  const legGrad = ctx.createLinearGradient(cx - 100, 0, cx + 100, 0);
-  legGrad.addColorStop(0, darken(pants, 30)); legGrad.addColorStop(0.5, pants); legGrad.addColorStop(1, darken(pants, 30));
-  ctx.fillStyle = legGrad;
-  for (const side of [-1, 1]) {
-    ctx.beginPath();
-    ctx.moveTo(cx + side * 20, hipY);
-    ctx.lineTo(cx + side * 76, hipY + 20);
-    ctx.quadraticCurveTo(cx + side * 84, (hipY + legBottomY) / 2, cx + side * 68, legBottomY);
-    ctx.lineTo(cx + side * 24, legBottomY);
-    ctx.closePath(); ctx.fill();
-  }
-  ctx.fillStyle = '#15121a';
-  for (const side of [-1, 1]) {
-    ctx.beginPath(); ctx.ellipse(cx + side * 46, (legBottomY + footY) / 2 + 12, 40, 28, 0, 0, Math.PI * 2); ctx.fill();
-  }
-
-  // torso: a shaded, tapered shape rather than a flat fill, so it reads as a rounded body - kept
-  // notably narrower than before so the arms land clearly outside it instead of being swallowed
-  const torsoGrad = ctx.createLinearGradient(cx - 96, 0, cx + 96, 0);
-  torsoGrad.addColorStop(0, darken(clothes, 40)); torsoGrad.addColorStop(0.5, clothes); torsoGrad.addColorStop(1, darken(clothes, 40));
-  ctx.fillStyle = torsoGrad;
-  ctx.beginPath();
-  ctx.moveTo(cx - 92, shY);
-  ctx.quadraticCurveTo(cx - 108, (shY + hipY) / 2, cx - 88, hipY + 16);
-  ctx.lineTo(cx + 88, hipY + 16);
-  ctx.quadraticCurveTo(cx + 108, (shY + hipY) / 2, cx + 92, shY);
-  ctx.quadraticCurveTo(cx, shY - 32, cx - 92, shY);
-  ctx.fill();
-  // a thin collar line and a couple of buttons - cheap detail that reads as "a shirt", not a blob
-  ctx.strokeStyle = darken(clothes, 55); ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(cx - 14, shY + 4); ctx.lineTo(cx, shY + 30); ctx.lineTo(cx + 14, shY + 4); ctx.stroke();
-  ctx.fillStyle = darken(clothes, 70);
-  for (const by of [shY + 70, shY + 130, shY + 190]) { ctx.beginPath(); ctx.arc(cx, by, 3.5, 0, Math.PI * 2); ctx.fill(); }
-
-  if (pose === 'clap') {
-    // both forearms bending in to meet at the chest, hands overlapping at the centre - a clear,
-    // readable "clapping" silhouette rather than just two arms hanging at the sides
-    const clapY = shY + 80;
-    for (const side of [-1, 1]) {
-      ctx.fillStyle = clothes;
-      ctx.beginPath();
-      ctx.ellipse(cx + side * 58, shY + 60, 30, 56, side * 0.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = skin;
-    ctx.beginPath(); ctx.ellipse(cx - 10, clapY, 24, 17, -0.2, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(cx + 10, clapY - 4, 24, 17, 0.2, 0, Math.PI * 2); ctx.fill();
-  } else {
-    // arms drawn on top of (and clearly outside) the torso silhouette
-    for (const side of [-1, 1]) {
-      if (side === raisedSide) continue;
-      ctx.fillStyle = clothes;
-      ctx.beginPath();
-      ctx.ellipse(cx + side * 120, shY + 140, 34, 156, side * 0.08, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = skin;
-      ctx.beginPath(); ctx.ellipse(cx + side * 128, shY + 300, 26, 32, 0, 0, Math.PI * 2); ctx.fill();
-    }
-    if (raisedSide) { // a raised, cheering arm for a slice of the crowd
-      const ang = raisedSide * 0.95, originX = cx + raisedSide * 92, originY = shY + 12, armLen = 144;
-      ctx.fillStyle = clothes;
-      ctx.save(); ctx.translate(originX, originY); ctx.rotate(ang);
-      // the ellipse spans from the shoulder (local origin) out to the hand (local -armLen), rather
-      // than being centred on the shoulder and poking back through the torso the other way
-      ctx.beginPath(); ctx.ellipse(0, -armLen / 2, 28, armLen / 2, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-      // the hand sits at the actual rotated tip of the arm ellipse, not a guessed fixed point, so it
-      // never floats disconnected from the arm at different raise angles
-      const handX = originX + armLen * Math.sin(ang), handY = originY - armLen * Math.cos(ang);
-      ctx.fillStyle = skin;
-      ctx.beginPath(); ctx.ellipse(handX, handY, 26, 30, 0, 0, Math.PI * 2); ctx.fill();
-    }
-  }
-
-  // neck + head
-  ctx.fillStyle = darken(skin, 15);
-  ctx.fillRect(cx - 30, headCy + headRy - 24, 60, 68);
-  const headGrad = ctx.createRadialGradient(cx - 22, headCy - 22, 12, cx, headCy, headRx + 16);
-  headGrad.addColorStop(0, skin); headGrad.addColorStop(1, darken(skin, 35));
-  ctx.fillStyle = headGrad;
-  ctx.beginPath(); ctx.ellipse(cx, headCy, headRx, headRy, 0, 0, Math.PI * 2); ctx.fill();
-  // a soft outline around the head keeps the face reading as a crisp silhouette rather than
-  // blending into the background at a distance, closer to a "rendered" cartoon look
-  ctx.strokeStyle = darken(skin, 70); ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.ellipse(cx, headCy, headRx, headRy, 0, 0, Math.PI * 2); ctx.stroke();
-
-  // hair
-  ctx.fillStyle = hairColor;
-  if (hairStyle === 'short' || hairStyle === 'bun' || hairStyle === 'ponytail') {
-    ctx.beginPath(); ctx.ellipse(cx, headCy - 20, headRx + 4, headRy - 8, 0, Math.PI, Math.PI * 2); ctx.fill();
-  }
-  if (hairStyle === 'long') {
-    ctx.beginPath(); ctx.ellipse(cx, headCy - 20, headRx + 4, headRy - 8, 0, Math.PI, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(cx - headRx + 2, headCy + 40, 20, 68, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(cx + headRx - 2, headCy + 40, 20, 68, 0, 0, Math.PI * 2); ctx.fill();
-  }
-  if (hairStyle === 'bun') {
-    ctx.beginPath(); ctx.arc(cx, headCy - headRy - 2, 22, 0, Math.PI * 2); ctx.fill();
-  }
-  if (hairStyle === 'ponytail') {
-    ctx.beginPath(); ctx.ellipse(cx + headRx - 6, headCy + 20, 16, 60, 0.3, 0, Math.PI * 2); ctx.fill();
-  }
-  if (hairStyle === 'cap') {
-    // a simple two-tone cap: a dome plus a brim, in a colour independent of the hair itself
-    const capColor = funColors[(Math.random() * funColors.length) | 0];
-    ctx.fillStyle = capColor;
-    ctx.beginPath(); ctx.ellipse(cx, headCy - 22, headRx + 10, headRy - 2, 0, Math.PI, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = darken(capColor, 30);
-    ctx.beginPath(); ctx.ellipse(cx + 18, headCy - 6, 30, 10, -0.1, 0, Math.PI * 2); ctx.fill();
-  }
-
-  // soft cheek blush for a touch of warmth, then brows, eyes, nose, mouth
-  ctx.globalAlpha = 0.18; ctx.fillStyle = '#ff8a6a';
-  ctx.beginPath(); ctx.ellipse(cx - 36, headCy + 20, 16, 10, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(cx + 36, headCy + 20, 16, 10, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.globalAlpha = 1;
-
-  ctx.strokeStyle = darken(hairColor, -20); ctx.lineWidth = 4.6; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.arc(cx - 26, headCy - 12, 18, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
-  ctx.beginPath(); ctx.arc(cx + 26, headCy - 12, 18, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
-
-  ctx.fillStyle = '#fff';
-  ctx.beginPath(); ctx.ellipse(cx - 24, headCy + 6, 12, 9, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(cx + 24, headCy + 6, 12, 9, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#1a1410';
-  ctx.beginPath(); ctx.arc(cx - 22, headCy + 6, 5.2, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(cx + 26, headCy + 6, 5.2, 0, Math.PI * 2); ctx.fill();
-
-  ctx.strokeStyle = darken(skin, 45); ctx.lineWidth = 3.2;
-  ctx.beginPath(); ctx.moveTo(cx - 4, headCy + 12); ctx.quadraticCurveTo(cx, headCy + 30, cx + 6, headCy + 30); ctx.stroke();
-
-  ctx.strokeStyle = darken(skin, 60); ctx.lineWidth = 4; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(cx - 18, headCy + 48); ctx.quadraticCurveTo(cx, headCy + 58, cx + 18, headCy + 48); ctx.stroke();
-
-  if (wearsGlasses) {
-    ctx.strokeStyle = '#20181a'; ctx.lineWidth = 3.4;
-    ctx.beginPath(); ctx.ellipse(cx - 24, headCy + 6, 20, 15, 0, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(cx + 24, headCy + 6, 20, 15, 0, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(cx - 4, headCy + 2); ctx.lineTo(cx + 4, headCy + 2); ctx.stroke();
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.anisotropy = 8; // keeps the painted detail crisp instead of blurring at a shallow viewing angle
-  return tex;
 }
 function addConfetti(scene, count = 50) {
   const colors = COLS.map(c => new THREE.Color(c));
