@@ -2,8 +2,12 @@ name: Generate quiz questions
 
 on:
   schedule:
-    - cron: '0 6 * * 1' # weekly, Monday 06:00 UTC
+    - cron: '*/15 * * * *' # every 15 minutes, so the pool is topped up with new questions constantly
   workflow_dispatch: {} # lets you trigger a run manually from the Actions tab
+
+concurrency:
+  group: generate-questions
+  cancel-in-progress: false # queue runs rather than overlap them, since a 15-min cadence can outrun a slow run
 
 jobs:
   generate:
