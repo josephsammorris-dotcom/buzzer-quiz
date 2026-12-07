@@ -6,6 +6,12 @@
  *   ANTHROPIC_API_KEY        — to generate the questions
  *   SUPABASE_URL              — e.g. https://xxxx.supabase.co
  *   SUPABASE_SERVICE_ROLE_KEY — service-role key (insert bypasses RLS; never expose this key to the game client)
+ * Plus one more, optional — without it the video round just doesn't get topped up (everything else still runs):
+ *   YOUTUBE_API_KEY — YouTube Data API v3 key, used only to resolve a search phrase to a real, embeddable
+ *                     video ID. The model can write a good *description* of a famous clip ("Bohemian Rhapsody
+ *                     music video") but can't reliably hallucinate a real YouTube video ID, so this is a
+ *                     genuine lookup, not a generation step — same spirit as imageQuery being resolved against
+ *                     Wikipedia's API at display time rather than baked in by the model.
  *
  * NOTE on "current affairs": this script asks the model for recent, well-known events, which is limited by
  * the model's own knowledge — it does not search the web. For genuinely up-to-the-week current-affairs
@@ -16,12 +22,18 @@ const CATEGORIES = ['General Knowledge', 'Sport', 'Music', 'Film & TV', 'History
 const PER_CATEGORY = Number(process.env.QUESTIONS_PER_CATEGORY || 6);
 const MIX_CURRENT = 0.3; // roughly this fraction of each batch asks for recent/current-affairs questions
 
+// Video questions only make sense for categories with well-known, findable clips.
+const VIDEO_CATEGORIES = ['Music', 'Film & TV', 'Showbiz & Celebrity'];
+const PER_VIDEO_CATEGORY = Number(process.env.QUESTIONS_PER_VIDEO_CATEGORY || 3);
+
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY;
+const YOUTUBE_KEY = process.env.YOUTUBE_API_KEY;
 
 function need(name, v) { if (!v) { console.error(`Missing ${name} — set it as a repo secret.`); process.exit(1); } }
 need('SUPABASE_URL', SUPABASE_URL); need('SUPABASE_SERVICE_ROLE_KEY', SUPABASE_KEY); need('ANTHROPIC_API_KEY', ANTHROPIC_KEY);
+if (!YOUTUBE_KEY) console.log('No YOUTUBE_API_KEY set — skipping the video round top-up this run.');
 
 const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 function similar(a, b) {
@@ -65,6 +77,40 @@ async function generate(category, count, type) {
   })).filter(q => q.question && q.answers && q.correct_index !== null);
 }
 
+// Asks the model for video-question ideas (a quiz question plus a plain-English search phrase for the
+// clip), then resolves each search phrase to a real YouTube video via the Data API. A candidate is dropped
+// entirely if YouTube returns nothing — better to generate fewer video questions than to store a guessed ID.
+async function generateVideoCandidates(category, count) {
+  const prompt = `Write ${count} multiple-choice quiz questions in the category "${category}" that work as a "video round" - each one is answered after watching a short clip (a music video, film trailer, famous TV/movie scene, or well-known viral clip), not from the question text alone. Use only videos famous and well-established enough to have an official or clearly-the-real-thing YouTube upload.`;
+  const sys = 'You write "video round" quiz questions for a party trivia game - the player watches a clip, then answers. Reply with ONLY a JSON array, no prose, no markdown fences. Each item: {"question": string, "answers": [string,string,string,string], "correctIndex": 0-3, "difficulty": 1-3, "videoSearch": string}. Exactly one correct answer, four plausible non-overlapping answers, concise question text. "videoSearch" is a plain search phrase a human would type into YouTube to find THIS EXACT clip (e.g. "Queen Bohemian Rhapsody official music video", "Jaws 1975 official trailer") - specific enough to find the real thing, not a generic description.';
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({ model: 'claude-sonnet-5', max_tokens: 2000, system: sys, messages: [{ role: 'user', content: prompt }] })
+  });
+  if (!res.ok) throw new Error(`Anthropic API failed for ${category}/video: ${res.status} ${await res.text()}`);
+  const data = await res.json();
+  const text = (data.content || []).map(b => b.text || '').join('');
+  let items; try { items = JSON.parse(text.trim().replace(/^```json\s*|```$/g, '')); } catch (e) { console.error('Could not parse model output for', category, 'video\n', text); return []; }
+  return (Array.isArray(items) ? items : []).map(q => ({
+    category, question: String(q.question || '').trim(),
+    answers: Array.isArray(q.answers) && q.answers.length === 4 ? q.answers.map(String) : null,
+    correct_index: Number.isInteger(q.correctIndex) ? q.correctIndex : null,
+    difficulty: [1, 2, 3].includes(q.difficulty) ? q.difficulty : 2,
+    videoSearch: q.videoSearch ? String(q.videoSearch).trim() : null,
+    type: 'historical'
+  })).filter(q => q.question && q.answers && q.correct_index !== null && q.videoSearch);
+}
+
+async function resolveYouTubeId(searchPhrase) {
+  const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=1&videoEmbeddable=true&q=${encodeURIComponent(searchPhrase)}&key=${YOUTUBE_KEY}`;
+  const res = await fetch(url);
+  if (!res.ok) { console.error(`YouTube search failed for "${searchPhrase}": ${res.status} ${await res.text()}`); return null; }
+  const data = await res.json();
+  const id = data.items && data.items[0] && data.items[0].id && data.items[0].id.videoId;
+  return id || null;
+}
+
 async function insert(rows) {
   if (!rows.length) return;
   const res = await fetch(`${SUPABASE_URL}/rest/v1/questions`, {
@@ -90,6 +136,25 @@ async function main() {
     console.log(`${category}: generated ${candidates.length}, inserted ${fresh.length} (skipped ${candidates.length - fresh.length} near-duplicates)`);
     totalInserted += fresh.length;
   }
+
+  if (YOUTUBE_KEY) {
+    for (const category of VIDEO_CATEGORIES) {
+      const existing = await existingQuestions(category);
+      const candidates = await generateVideoCandidates(category, PER_VIDEO_CATEGORY);
+      const fresh = candidates.filter(c => !existing.some(e => similar(e, c.question)));
+      const resolved = [];
+      for (const c of fresh) {
+        const videoId = await resolveYouTubeId(c.videoSearch);
+        if (!videoId) { console.log(`${category}/video: no YouTube match for "${c.videoSearch}", skipping`); continue; }
+        const { videoSearch, ...row } = c;
+        resolved.push(Object.assign(row, { video_id: videoId, video_start_seconds: 0 }));
+      }
+      await insert(resolved);
+      console.log(`${category}/video: generated ${candidates.length}, resolved+inserted ${resolved.length}`);
+      totalInserted += resolved.length;
+    }
+  }
+
   console.log(`Done — ${totalInserted} new questions added.`);
 }
 

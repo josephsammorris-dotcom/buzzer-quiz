@@ -22,7 +22,8 @@ same Cloudflare Durable Object-per-room-code pattern as Hotel, completely game-a
 
 ## Rounds
 
-All five from the [design doc](https://claude.ai/artifact/QCpSn2kNBT2jaYNhA9iXeo) are implemented:
+All five from the [design doc](https://claude.ai/artifact/QCpSn2kNBT2jaYNhA9iXeo) are implemented, plus one
+more added since:
 
 - **Point Builder** — straight multiple choice, speed-scored.
 - **Fastest Finger** — everyone answers the same question; only the quickest *correct* answer gets the full
@@ -31,11 +32,13 @@ All five from the [design doc](https://claude.ai/artifact/QCpSn2kNBT2jaYNhA9iXeo
   would need the TV to broadcast a lock the moment the first buzz lands, which is a reasonable next step.)
 - **Steal or Share** — same wager shape as Big Points, but the stake is capped by the player's own current
   score rather than a fixed question value.
+- **Roll the Clip** (video round) — a YouTube clip plays on the TV only, then it's multiple choice, scored
+  exactly like Point Builder. See "Video round" below for how clips are sourced.
 - **Last Place Takes the Hit** — scores like Point Builder; the current lowest scorer also gets flagged
   (`state.hitPlayer`) for a cosmetic "hit" on their podium — no extra score penalty.
 - **Big Points** (finale) — players choose how much of the question's value to stake before answering.
 
-A full match runs all five in sequence. Adding a sixth round means one more `type` in
+A full match runs all six in sequence. Adding another round means one more `type` in
 `revealQuestion()`/`legalAction()` in `src/engine.js`, not a rewrite.
 
 **Known limitation:** each round currently fetches its own batch of questions independently, so the same
@@ -81,6 +84,18 @@ Or with npm: `npm run build`, `npm test`.
 
 Leaving `SUPA.url`/`SUPA.anonKey` blank runs the game entirely on the ~20-question local fallback bank in
 `src/questions.js` — fine for testing, but it will repeat quickly with a real group.
+
+### Video round
+
+The video round ("Roll the Clip") needs one more, optional, repository secret: `YOUTUBE_API_KEY` (a YouTube
+Data API v3 key — free, see Google Cloud Console → APIs & Services → enable "YouTube Data API v3" →
+Credentials → Create API key). Without it, the generation workflow just skips topping up the video round and
+everything else still runs as normal; the round itself still plays using the two fallback clips in
+`src/questions.js` either way.
+
+The model can't reliably invent a real YouTube video ID, so it only proposes a search phrase for a famous
+clip (a music video, trailer, or well-known scene); the script resolves that to a real, embeddable video via
+the YouTube Data API and only stores the row if a match was found.
 
 ## Hosting
 

@@ -13,6 +13,8 @@ create table if not exists questions (
   image_query text,                  -- a short, Wikipedia-article-like subject name (e.g. "Harrison Ford") the
                                       -- client looks up at display time via Wikipedia's summary API for a photo;
                                       -- null if the question has no clear single visual subject
+  video_id text,                     -- YouTube video ID for video-round questions; null for every other question
+  video_start_seconds integer not null default 0, -- where to start playback (seconds) for this question's clip
   created_at timestamptz not null default now(),
   times_used integer not null default 0,
   last_used_at timestamptz
@@ -33,3 +35,10 @@ create policy "anon can mark questions used" on questions
   for update to anon using (true) with check (true);
 -- Inserts (new generated questions) go through the service-role key in the GitHub Action only —
 -- there is deliberately no insert policy for the anon key.
+
+-- Migration history (for a table created before a given column existed — a fresh `create table` above
+-- already includes everything, so these are only needed against an already-deployed table):
+--   add_video_question_fields: video_id, video_start_seconds (both already included above)
+-- alter table questions
+--   add column if not exists video_id text,
+--   add column if not exists video_start_seconds integer not null default 0;

@@ -76,6 +76,18 @@ function question(correct) {
   ok('lowest scorer is flagged for the hit', state.hitPlayer === state.players[0].id); // B's correct, fast answer overtakes A's unchanged (wrong-answer) score
 }
 
+// videoRound: scores exactly like pointBuilder (the clip itself is a TV-only display concern, not a rules one)
+{
+  const q = Object.assign(question(0), { videoId: 'dQw4w9WgXcQ', videoStartSeconds: 0 });
+  const state = E.createGame({ players: [{ name: 'A', phone: 'p1' }, { name: 'B', phone: 'p2' }], rounds: [{ type: 'videoRound', questions: [q] }] });
+  E.startRound(state); E.nextQuestion(state);
+  E.apply(state, E.legalAction(state, { type: 'answer', player: 0, id: 'p1', index: 0 })); // correct
+  E.apply(state, E.legalAction(state, { type: 'answer', player: 1, id: 'p2', index: 1 })); // wrong
+  E.revealQuestion(state);
+  ok('video round: correct answer scores positively', state.players[0].score > 0);
+  ok('video round: wrong answer scores nothing', state.players[1].score === 0);
+}
+
 // a round with no questions ends the match
 {
   const state = E.createGame({ players: [{ name: 'A', phone: 'p1' }], rounds: [{ type: 'pointBuilder', questions: [question(0)] }] });

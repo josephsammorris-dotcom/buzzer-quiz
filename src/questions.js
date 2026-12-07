@@ -35,6 +35,13 @@
     { category: 'Art & Literature', question: 'Who painted the "Mona Lisa"?', answers: ['Michelangelo', 'Raphael', 'Leonardo da Vinci', 'Donatello'], correctIndex: 2, imageQuery: 'Mona Lisa' }
   ];
 
+  // A couple of famous, long-lived YouTube videos so the video round is playable with zero Supabase setup,
+  // same spirit as FALLBACK above.
+  const FALLBACK_VIDEO = [
+    { category: 'Music', question: 'What is the title of this song?', answers: ['Never Gonna Give You Up', 'Total Eclipse of the Heart', 'Take On Me', "Don't Stop Believin'"], correctIndex: 0, videoId: 'dQw4w9WgXcQ', videoStartSeconds: 0 },
+    { category: 'Music', question: 'Which song is this dance from?', answers: ['Gangnam Style', 'Macarena', 'Harlem Shake', 'Uptown Funk'], correctIndex: 0, videoId: '9bZkp7q19f0', videoStartSeconds: 0 }
+  ];
+
   function shuffle(rng, arr) {
     const a = arr.slice();
     for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1));[a[i], a[j]] = [a[j], a[i]]; }
@@ -61,6 +68,26 @@
     return shuffle(rng, FALLBACK).slice(0, count).map(q => Object.assign({}, q));
   }
 
+  // Same idea as fetchQuestions, but for the video round: pulls only rows that actually have a video_id set,
+  // least-recently-used first. Not spread per-category (video questions are naturally sparser than text
+  // trivia, and forcing a per-category split would just starve the round when few categories have one yet).
+  async function fetchVideoQuestions(supa, count, rng) {
+    if (supa && supa.url && supa.anonKey) {
+      try {
+        const url = `${supa.url}/rest/v1/questions?video_id=not.is.null&order=last_used_at.asc.nullsfirst&limit=${count * 3}`;
+        const res = await fetch(url, { headers: { apikey: supa.anonKey, Authorization: 'Bearer ' + supa.anonKey } });
+        if (res.ok) {
+          const rows = await res.json();
+          if (rows.length) return shuffle(rng, rows.map(r => ({
+            id: r.id, category: r.category, question: r.question, answers: r.answers, correctIndex: r.correct_index,
+            videoId: r.video_id, videoStartSeconds: r.video_start_seconds || 0, imageQuery: null
+          }))).slice(0, count);
+        }
+      } catch (e) { /* fall through to local bank */ }
+    }
+    return shuffle(rng, FALLBACK_VIDEO).slice(0, count).map(q => Object.assign({}, q));
+  }
+
   // Tells Supabase which questions were just used, so `last_used_at` keeps the pool from repeating —
   // best-effort: a failure here never blocks the game.
   async function markUsed(supa, ids) {
@@ -74,7 +101,7 @@
     } catch (e) { /* best-effort */ }
   }
 
-  const api = { CATEGORIES, FALLBACK, fetchQuestions, markUsed };
+  const api = { CATEGORIES, FALLBACK, FALLBACK_VIDEO, fetchQuestions, fetchVideoQuestions, markUsed };
   if (typeof module !== 'undefined') module.exports = api;
   return api;
 });
