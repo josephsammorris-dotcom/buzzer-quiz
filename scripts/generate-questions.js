@@ -18,6 +18,9 @@
  * questions, point this at a news/sports API (an obvious next step, given the Fold Finder / Premier League
  * stats projects already pull from API-Football) and pass real headlines into the prompt as source material.
  */
+const fs = require('fs');
+const path = require('path');
+
 const CATEGORIES = ['General Knowledge', 'Sport', 'Music', 'Film & TV', 'History', 'Geography', 'Science & Nature', 'Food & Drink', 'Showbiz & Celebrity', 'Art & Literature'];
 const PER_CATEGORY = Number(process.env.QUESTIONS_PER_CATEGORY || 6);
 const MIX_CURRENT = 0.3; // roughly this fraction of each batch asks for recent/current-affairs questions
@@ -25,6 +28,11 @@ const MIX_CURRENT = 0.3; // roughly this fraction of each batch asks for recent/
 // Video questions only make sense for categories with well-known, findable clips.
 const VIDEO_CATEGORIES = ['Music', 'Film & TV', 'Showbiz & Celebrity'];
 const PER_VIDEO_CATEGORY = Number(process.env.QUESTIONS_PER_VIDEO_CATEGORY || 3);
+
+// Geography (map) round. Stored under the same 'Geography' category as regular trivia, distinguished by
+// having geo_country_iso set.
+const GEO_CATEGORY = 'Geography';
+const PER_GEO = Number(process.env.QUESTIONS_PER_GEO || 5);
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -102,6 +110,54 @@ async function generateVideoCandidates(category, count) {
   })).filter(q => q.question && q.answers && q.correct_index !== null && q.videoSearch);
 }
 
+// Geography round: like the video round, the model is never trusted to invent the authoritative fact
+// (here, a real country and where it is) - a real country is sampled from the same bundled dataset the
+// game client uses (assets/world-countries.json, built from Natural Earth), and the model is only asked
+// to write question text and plausible same-region wrong answers for that already-chosen country.
+function loadCountryDataset() {
+  const file = path.join(__dirname, '..', 'assets', 'world-countries.json');
+  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  return (data.features || []).filter(f => f.properties && f.properties.iso && f.properties.name);
+}
+
+function pickRandomCountries(dataset, count) {
+  const pool = dataset.slice();
+  const picked = [];
+  for (let i = 0; i < count && pool.length; i++) {
+    picked.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  }
+  return picked;
+}
+
+async function generateGeoCandidates(countries) {
+  const names = countries.map(c => c.properties.name);
+  const prompt = `For a geography quiz round, a map shows a pin on one country with all place names erased, and the player picks the country from 4 multiple-choice options. Write one question for EACH of these countries, in this exact order: ${names.join(', ')}. For each, provide 3 plausible WRONG answers - other real countries, ideally from the same region or continent, that someone could plausibly confuse with the correct one - plus the correct country placed at a random position among the 4 answers.`;
+  const sys = 'You write "guess the country from the map" quiz questions for a party trivia game. Reply with ONLY a JSON array, no prose, no markdown fences, with exactly one item per country IN THE SAME ORDER given, each: {"country": string, "question": string, "answers": [string,string,string,string], "correctIndex": 0-3}. "country" must exactly match the country name given to you - never invent or alter it. "question" should read naturally for a "name the country pinned on a label-free map" question (vary the phrasing a little between questions). The "answers" array must include the given country\'s exact name once, at correctIndex, plus 3 other real, distinct, plausible country names.';
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({ model: 'claude-sonnet-5', max_tokens: 2000, system: sys, messages: [{ role: 'user', content: prompt }] })
+  });
+  if (!res.ok) throw new Error(`Anthropic API failed for geo round: ${res.status} ${await res.text()}`);
+  const data = await res.json();
+  const text = (data.content || []).map(b => b.text || '').join('');
+  let items; try { items = JSON.parse(text.trim().replace(/^```json\s*|```$/g, '')); } catch (e) { console.error('Could not parse model output for geo round\n', text); return []; }
+  const byName = new Map(countries.map(c => [c.properties.name, c]));
+  return (Array.isArray(items) ? items : []).map(q => {
+    const country = byName.get(q.country);
+    if (!country) return null; // model didn't stick to a given country name - drop rather than guess which one it meant
+    const answers = Array.isArray(q.answers) && q.answers.length === 4 ? q.answers.map(String) : null;
+    const correctIndex = Number.isInteger(q.correctIndex) ? q.correctIndex : null;
+    // verify the "correct" answer really is the chosen country's own name, rather than trusting the index blindly
+    if (!answers || correctIndex === null || answers[correctIndex] !== country.properties.name) return null;
+    return {
+      category: GEO_CATEGORY, question: String(q.question || 'Which country is pinned on the map?').trim(),
+      answers, correct_index: correctIndex, difficulty: 2, type: 'historical',
+      geo_country_iso: country.properties.iso, geo_country_name: country.properties.name
+    };
+  }).filter(Boolean);
+}
+
 async function resolveYouTubeId(searchPhrase) {
   const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=1&videoEmbeddable=true&q=${encodeURIComponent(searchPhrase)}&key=${YOUTUBE_KEY}`;
   const res = await fetch(url);
@@ -153,6 +209,21 @@ async function main() {
       console.log(`${category}/video: generated ${candidates.length}, resolved+inserted ${resolved.length}`);
       totalInserted += resolved.length;
     }
+  }
+
+  try {
+    const dataset = loadCountryDataset();
+    const countries = pickRandomCountries(dataset, PER_GEO);
+    const candidates = await generateGeoCandidates(countries);
+    // No near-duplicate text check here (unlike the categories above): geo-round questions legitimately
+    // share near-identical phrasing across completely different countries ("Which country is pinned on the
+    // map?"), so a text-similarity check would reject valid new questions. Exact (category, question,
+    // country) duplicates are instead caught by the DB's unique index at insert time.
+    await insert(candidates);
+    console.log(`Geography round: generated ${candidates.length} (for ${countries.map(c => c.properties.name).join(', ')})`);
+    totalInserted += candidates.length;
+  } catch (e) {
+    console.log('Geography round top-up failed, continuing without it:', e.message);
   }
 
   console.log(`Done — ${totalInserted} new questions added.`);

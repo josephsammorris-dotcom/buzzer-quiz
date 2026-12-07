@@ -42,6 +42,19 @@
     { category: 'Music', question: 'Which song is this dance from?', answers: ['Gangnam Style', 'Macarena', 'Harlem Shake', 'Uptown Funk'], correctIndex: 0, videoId: '9bZkp7q19f0', videoStartSeconds: 0 }
   ];
 
+  // A handful of fixed geography questions (real ISO codes, matching assets/world-countries.json) so the
+  // round is playable with zero Supabase setup, same spirit as FALLBACK above.
+  const FALLBACK_GEO = [
+    { category: 'Geography', question: 'Which country is pinned on the map?', answers: ['Spain', 'France', 'Germany', 'Italy'], correctIndex: 1, geoCountryIso: '250', geoCountryName: 'France' },
+    { category: 'Geography', question: 'Which country is pinned on the map?', answers: ['South Korea', 'China', 'Japan', 'Taiwan'], correctIndex: 2, geoCountryIso: '392', geoCountryName: 'Japan' },
+    { category: 'Geography', question: 'Which country is pinned on the map?', answers: ['Argentina', 'Brazil', 'Peru', 'Colombia'], correctIndex: 1, geoCountryIso: '076', geoCountryName: 'Brazil' },
+    { category: 'Geography', question: 'Which country is pinned on the map?', answers: ['Libya', 'Sudan', 'Egypt', 'Israel'], correctIndex: 2, geoCountryIso: '818', geoCountryName: 'Egypt' },
+    { category: 'Geography', question: 'Which country is pinned on the map?', answers: ['Vietnam', 'Myanmar', 'Cambodia', 'Thailand'], correctIndex: 3, geoCountryIso: '764', geoCountryName: 'Thailand' },
+    { category: 'Geography', question: 'Which country is pinned on the map?', answers: ['Tanzania', 'Kenya', 'Uganda', 'Ethiopia'], correctIndex: 1, geoCountryIso: '404', geoCountryName: 'Kenya' },
+    { category: 'Geography', question: 'Which country is pinned on the map?', answers: ['Mexico', 'Guatemala', 'Cuba', 'Honduras'], correctIndex: 0, geoCountryIso: '484', geoCountryName: 'Mexico' },
+    { category: 'Geography', question: 'Which country is pinned on the map?', answers: ['Sweden', 'Finland', 'Norway', 'Denmark'], correctIndex: 2, geoCountryIso: '578', geoCountryName: 'Norway' }
+  ];
+
   function shuffle(rng, arr) {
     const a = arr.slice();
     for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1));[a[i], a[j]] = [a[j], a[i]]; }
@@ -88,6 +101,25 @@
     return shuffle(rng, FALLBACK_VIDEO).slice(0, count).map(q => Object.assign({}, q));
   }
 
+  // Same idea again, for the geography round: pulls only rows with a geo_country_iso set, least-recently-used
+  // first. Not spread per-category, same reasoning as fetchVideoQuestions.
+  async function fetchGeoQuestions(supa, count, rng) {
+    if (supa && supa.url && supa.anonKey) {
+      try {
+        const url = `${supa.url}/rest/v1/questions?geo_country_iso=not.is.null&order=last_used_at.asc.nullsfirst&limit=${count * 3}`;
+        const res = await fetch(url, { headers: { apikey: supa.anonKey, Authorization: 'Bearer ' + supa.anonKey } });
+        if (res.ok) {
+          const rows = await res.json();
+          if (rows.length) return shuffle(rng, rows.map(r => ({
+            id: r.id, category: r.category, question: r.question, answers: r.answers, correctIndex: r.correct_index,
+            geoCountryIso: r.geo_country_iso, geoCountryName: r.geo_country_name || null, imageQuery: null
+          }))).slice(0, count);
+        }
+      } catch (e) { /* fall through to local bank */ }
+    }
+    return shuffle(rng, FALLBACK_GEO).slice(0, count).map(q => Object.assign({}, q));
+  }
+
   // Tells Supabase which questions were just used, so `last_used_at` keeps the pool from repeating —
   // best-effort: a failure here never blocks the game.
   async function markUsed(supa, ids) {
@@ -101,7 +133,7 @@
     } catch (e) { /* best-effort */ }
   }
 
-  const api = { CATEGORIES, FALLBACK, FALLBACK_VIDEO, fetchQuestions, fetchVideoQuestions, markUsed };
+  const api = { CATEGORIES, FALLBACK, FALLBACK_VIDEO, FALLBACK_GEO, fetchQuestions, fetchVideoQuestions, fetchGeoQuestions, markUsed };
   if (typeof module !== 'undefined') module.exports = api;
   return api;
 });

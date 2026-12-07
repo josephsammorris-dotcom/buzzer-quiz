@@ -20,6 +20,9 @@
  *   'videoRound'    multiple choice, speed-scored exactly like pointBuilder - the question's clip is
  *                   shown on the TV only (see loadQuestionVideo in game.template.html); scoring doesn't
  *                   need to know or care that a video was involved
+ *   'geoRound'      multiple choice, speed-scored exactly like pointBuilder - a label-free map with a pin
+ *                   on the target country is shown on the TV only (see loadQuestionMap in
+ *                   game.template.html); scoring doesn't need to know or care that a map was involved
  */
 (function (root, factory) {
   if (typeof module !== 'undefined' && module.exports) module.exports = factory();
@@ -28,7 +31,7 @@
   'use strict';
 
   const MAX_PLAYERS = 8;
-  const ANSWER_MS = { pointBuilder: 12000, bigPoints: 15000, fastestFinger: 10000, stealOrShare: 12000, lastPlace: 12000, videoRound: 20000 };
+  const ANSWER_MS = { pointBuilder: 12000, bigPoints: 15000, fastestFinger: 10000, stealOrShare: 12000, lastPlace: 12000, videoRound: 20000, geoRound: 15000 };
   const STAKE_ROUNDS = new Set(['bigPoints', 'stealOrShare']);
 
   function rand(state) {
@@ -108,7 +111,7 @@
       const p = state.players[pid]; if (!p) continue;
       const correct = a.index === q.correctIndex;
       let delta = 0;
-      if (type === 'pointBuilder' || type === 'lastPlace' || type === 'videoRound') {
+      if (type === 'pointBuilder' || type === 'lastPlace' || type === 'videoRound' || type === 'geoRound') {
         delta = correct ? Math.max(100, 1000 - Math.round((a.elapsedMs || 0) / 20)) : 0;
       } else if (type === 'bigPoints') {
         const stake = Math.max(0, Math.min(a.stake || 0, q.value || 1000));

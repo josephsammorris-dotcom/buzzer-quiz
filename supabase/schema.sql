@@ -15,6 +15,9 @@ create table if not exists questions (
                                       -- null if the question has no clear single visual subject
   video_id text,                     -- YouTube video ID for video-round questions; null for every other question
   video_start_seconds integer not null default 0, -- where to start playback (seconds) for this question's clip
+  geo_country_iso text,              -- numeric ISO 3166-1 code (matches assets/world-countries.json "iso") for
+                                      -- geography-round questions; null for every other question
+  geo_country_name text,             -- country display name, denormalized for convenience/debugging; null elsewhere
   created_at timestamptz not null default now(),
   times_used integer not null default 0,
   last_used_at timestamptz
@@ -39,6 +42,10 @@ create policy "anon can mark questions used" on questions
 -- Migration history (for a table created before a given column existed — a fresh `create table` above
 -- already includes everything, so these are only needed against an already-deployed table):
 --   add_video_question_fields: video_id, video_start_seconds (both already included above)
+--   add_geo_question_fields: geo_country_iso, geo_country_name (both already included above)
 -- alter table questions
 --   add column if not exists video_id text,
 --   add column if not exists video_start_seconds integer not null default 0;
+-- alter table questions
+--   add column if not exists geo_country_iso text,
+--   add column if not exists geo_country_name text;

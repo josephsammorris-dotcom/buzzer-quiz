@@ -67,6 +67,10 @@
      off entirely - deterministic regardless of how long either overlay would otherwise linger, at the cost
      of a permanent zoom/crop on every clip, in keeping with qImgWrap's existing object-fit:cover look. */
   .qImgWrap iframe{position:absolute;top:-26%;left:0;width:100%;height:146%;border:0}
+  .qImgWrap svg{width:100%;height:100%;display:block}
+  .qMapCountry{fill:rgba(255,255,255,.12);stroke:rgba(255,255,255,.35);stroke-width:.6}
+  .qMapCountry.target{fill:rgba(255,210,63,.28);stroke:var(--gold);stroke-width:1.1}
+  .qMapPin{fill:#ff2fd6;stroke:#fff;stroke-width:1}
   .answers{display:flex;flex-direction:column;gap:10px;margin-top:6px}
   .answers button{display:flex;align-items:center;gap:12px;background:rgba(255,255,255,.08);color:var(--ink);text-align:left;padding:12px 16px;border:2px solid rgba(255,255,255,.2);border-radius:12px;font-size:1.05em;transition:background .15s,border-color .15s}
   .answers button .badge{flex:0 0 auto;width:30px;height:30px;border-radius:50%;background:var(--bcolor,#888);box-shadow:inset 0 0 0 2px rgba(255,255,255,.35),0 0 8px rgba(0,0,0,.4)}
@@ -139,6 +143,7 @@
         <div class="qtext" id="qText"></div>
         <div class="qImgWrap hidden" id="qImgWrap"><img id="qImgPic" alt=""></div>
         <div class="qImgWrap hidden" id="qVideoWrap"><iframe id="qVideoFrame" allow="autoplay; encrypted-media" allowfullscreen></iframe></div>
+        <div class="qImgWrap hidden" id="qMapWrap"><svg id="qMapSvg" viewBox="0 0 420 262" preserveAspectRatio="xMidYMid meet"></svg></div>
         <div class="stakeRow hidden" id="stakeRow">
           <span>Stake:</span><input type="range" id="stakeSlider" min="0" max="1000" step="50" value="0"><b id="stakeVal">0</b>
         </div>
@@ -208,6 +213,62 @@ function loadQuestionVideo(q) {
   const start = q.videoStartSeconds || 0;
   frame.src = `https://www.youtube.com/embed/${encodeURIComponent(q.videoId)}?autoplay=1&start=${start}&end=${start + 20}&controls=0&rel=0&modestbranding=1&playsinline=1`;
   wrap.classList.remove('hidden');
+}
+
+// geography round: a label-free map, shown on the TV only (same NET.mode === 'host' guard as the image
+// and video loaders above) — phones just see the question/answers like any other round. The borders
+// dataset (assets/world-countries.json, built from Natural Earth via world-atlas) ships with every
+// country's geometry, a precomputed centroid (largest-polygon-area, so archipelagos pin on land) and a
+// bbox, fetched once and cached. No place names are ever drawn — borders and a single pin only.
+const MAP_W = 420, MAP_H = 262;
+let MAP_DATA = null, mapDataPromise = null, lastQMapKey = null;
+function loadMapData() {
+  if (!mapDataPromise) mapDataPromise = fetch('/world-countries.json').then(r => r.json()).catch(() => ({ features: [] }));
+  return mapDataPromise;
+}
+function loadQuestionMap(q) {
+  const key = (q && (q.id != null ? q.id : q.question)) || null;
+  if (key === lastQMapKey) return;
+  lastQMapKey = key;
+  const wrap = $('qMapWrap'), svg = $('qMapSvg');
+  if (!q || !q.geoCountryIso) { wrap.classList.add('hidden'); svg.innerHTML = ''; return; }
+  svg.innerHTML = '';
+  loadMapData().then(data => {
+    if (key !== lastQMapKey) return; // a newer question has since loaded
+    const target = (data.features || []).find(f => f.properties.iso === q.geoCountryIso);
+    if (!target) { wrap.classList.add('hidden'); return; }
+    renderMap(svg, data.features, target);
+    wrap.classList.remove('hidden');
+  });
+}
+function renderMap(svg, features, target) {
+  const [minLon, minLat, maxLon, maxLat] = target.properties.bbox;
+  const w = maxLon - minLon, h = maxLat - minLat;
+  const padLon = Math.max(w * 0.6, 10), padLat = Math.max(h * 0.6, 7);
+  const vMinLon = Math.max(-180, minLon - padLon), vMaxLon = Math.min(180, maxLon + padLon);
+  const vMinLat = Math.max(-85, minLat - padLat), vMaxLat = Math.min(85, maxLat + padLat);
+  const projX = lon => ((lon - vMinLon) / (vMaxLon - vMinLon)) * MAP_W;
+  const projY = lat => ((vMaxLat - lat) / (vMaxLat - vMinLat)) * MAP_H;
+  function ringPath(ring) { return ring.map((c, i) => `${i === 0 ? 'M' : 'L'}${projX(c[0]).toFixed(1)},${projY(c[1]).toFixed(1)}`).join(' ') + 'Z'; }
+  function geomPath(geom) {
+    const polys = geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates;
+    return polys.map(poly => poly.map(ringPath).join(' ')).join(' ');
+  }
+  const bboxOverlaps = b => b[0] <= vMaxLon && b[2] >= vMinLon && b[1] <= vMaxLat && b[3] >= vMinLat;
+  const ns = 'http://www.w3.org/2000/svg';
+  for (const f of features) {
+    if (!bboxOverlaps(f.properties.bbox)) continue;
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', geomPath(f.geometry));
+    path.setAttribute('fill-rule', 'evenodd');
+    path.setAttribute('class', f.properties.iso === target.properties.iso ? 'qMapCountry target' : 'qMapCountry');
+    svg.appendChild(path);
+  }
+  const [cx, cy] = target.properties.centroid;
+  const pin = document.createElementNS(ns, 'circle');
+  pin.setAttribute('cx', projX(cx).toFixed(1)); pin.setAttribute('cy', projY(cy).toFixed(1)); pin.setAttribute('r', '7');
+  pin.setAttribute('class', 'qMapPin');
+  svg.appendChild(pin);
 }
 
 // Set these to use Supabase; leave blank to run entirely on the local fallback question bank.
@@ -386,11 +447,12 @@ async function tvStart() {
   if (!seats.length) return;
   $('lobbyNote').textContent = 'Fetching questions…';
   const rng = mulberry(Date.now());
-  const [pointQs, fingerQs, stealQs, videoQs, lastQs, bigQs] = await Promise.all([
+  const [pointQs, fingerQs, stealQs, videoQs, geoQs, lastQs, bigQs] = await Promise.all([
     Q.fetchQuestions(SUPA, 6, rng),
     Q.fetchQuestions(SUPA, 5, rng),
     Q.fetchQuestions(SUPA, 5, rng),
     Q.fetchVideoQuestions(SUPA, 5, rng),
+    Q.fetchGeoQuestions(SUPA, 5, rng),
     Q.fetchQuestions(SUPA, 5, rng),
     Q.fetchQuestions(SUPA, 3, rng).then(qs => qs.map(q => Object.assign({ value: 1000 }, q)))
   ]);
@@ -399,6 +461,7 @@ async function tvStart() {
     { type: 'fastestFinger', questions: fingerQs },
     { type: 'stealOrShare', questions: stealQs },
     { type: 'videoRound', questions: videoQs },
+    { type: 'geoRound', questions: geoQs },
     { type: 'lastPlace', questions: lastQs },
     { type: 'bigPoints', questions: bigQs }
   ];
@@ -475,8 +538,8 @@ function renderGame() {
   if (state.phase === 'recap') $('recapList').innerHTML = E.byScore(state).map(p => `<div>${esc(p.name)} — ${p.score}</div>`).join('');
   if (state.phase === 'finished') $('finishedList').innerHTML = E.byScore(state).map((p, i) => `<div>${i + 1}. ${esc(p.name)} — ${p.score}</div>`).join('');
 }
-const ROUND_TITLES = { pointBuilder: 'Point Builder', fastestFinger: 'Fastest Finger', stealOrShare: 'Steal or Share', lastPlace: 'Last Place Takes the Hit', bigPoints: 'Big Points', videoRound: 'Roll the Clip' };
-const ROUND_MS = { pointBuilder: 12000, fastestFinger: 10000, stealOrShare: 12000, lastPlace: 12000, bigPoints: 15000, videoRound: 20000 };
+const ROUND_TITLES = { pointBuilder: 'Point Builder', fastestFinger: 'Fastest Finger', stealOrShare: 'Steal or Share', lastPlace: 'Last Place Takes the Hit', bigPoints: 'Big Points', videoRound: 'Roll the Clip', geoRound: 'Where In The World' };
+const ROUND_MS = { pointBuilder: 12000, fastestFinger: 10000, stealOrShare: 12000, lastPlace: 12000, bigPoints: 15000, videoRound: 20000, geoRound: 15000 };
 const STAKE_TYPES = new Set(['bigPoints', 'stealOrShare']);
 function roundTitle(type) { return ROUND_TITLES[type] || type || ''; }
 function renderQuestion() {
@@ -508,7 +571,7 @@ function renderQuestion() {
   const pct = Math.max(0, Math.min(100, (dur / total) * 100));
   $('qDial').style.setProperty('--pct', pct);
   $('qDialNum').textContent = revealing ? '' : Math.ceil(dur / 1000);
-  if (NET.mode === 'host') { loadQuestionImage(q); loadQuestionVideo(q); }
+  if (NET.mode === 'host') { loadQuestionImage(q); loadQuestionVideo(q); loadQuestionMap(q); }
 }
 $('stakeSlider').oninput = () => { $('stakeVal').textContent = $('stakeSlider').value; };
 

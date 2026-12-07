@@ -88,6 +88,18 @@ function question(correct) {
   ok('video round: wrong answer scores nothing', state.players[1].score === 0);
 }
 
+// geoRound: scores exactly like pointBuilder (the map itself is a TV-only display concern, not a rules one)
+{
+  const q = Object.assign(question(0), { geoCountryIso: '250', geoCountryName: 'France' });
+  const state = E.createGame({ players: [{ name: 'A', phone: 'p1' }, { name: 'B', phone: 'p2' }], rounds: [{ type: 'geoRound', questions: [q] }] });
+  E.startRound(state); E.nextQuestion(state);
+  E.apply(state, E.legalAction(state, { type: 'answer', player: 0, id: 'p1', index: 0 })); // correct
+  E.apply(state, E.legalAction(state, { type: 'answer', player: 1, id: 'p2', index: 1 })); // wrong
+  E.revealQuestion(state);
+  ok('geo round: correct answer scores positively', state.players[0].score > 0);
+  ok('geo round: wrong answer scores nothing', state.players[1].score === 0);
+}
+
 // a round with no questions ends the match
 {
   const state = E.createGame({ players: [{ name: 'A', phone: 'p1' }], rounds: [{ type: 'pointBuilder', questions: [question(0)] }] });

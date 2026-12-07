@@ -22,7 +22,7 @@ same Cloudflare Durable Object-per-room-code pattern as Hotel, completely game-a
 
 ## Rounds
 
-All five from the [design doc](https://claude.ai/artifact/QCpSn2kNBT2jaYNhA9iXeo) are implemented, plus one
+All five from the [design doc](https://claude.ai/artifact/QCpSn2kNBT2jaYNhA9iXeo) are implemented, plus two
 more added since:
 
 - **Point Builder** — straight multiple choice, speed-scored.
@@ -34,11 +34,14 @@ more added since:
   score rather than a fixed question value.
 - **Roll the Clip** (video round) — a YouTube clip plays on the TV only, then it's multiple choice, scored
   exactly like Point Builder. See "Video round" below for how clips are sourced.
+- **Where In The World** (geography round) — a label-free map plays on the TV only, with a pin on the target
+  country, then it's multiple choice, scored exactly like Point Builder. See "Geography round" below for how
+  the maps are generated.
 - **Last Place Takes the Hit** — scores like Point Builder; the current lowest scorer also gets flagged
   (`state.hitPlayer`) for a cosmetic "hit" on their podium — no extra score penalty.
 - **Big Points** (finale) — players choose how much of the question's value to stake before answering.
 
-A full match runs all six in sequence. Adding another round means one more `type` in
+A full match runs all seven in sequence. Adding another round means one more `type` in
 `revealQuestion()`/`legalAction()` in `src/engine.js`, not a rewrite.
 
 **Known limitation:** each round currently fetches its own batch of questions independently, so the same
@@ -53,6 +56,7 @@ bigger than the ~20-question starter bank.
 | `src/questions.js` | Question supply: Supabase first, a small local fallback bank if it's not configured |
 | `src/game.template.html` | The page: TV/phone UI, three.js stage, networking |
 | `src/worker.js` | Cloudflare Worker: serves the game and runs the TV-to-phones relay |
+| `assets/world-countries.json` | Label-free world borders (Natural Earth, via `world-atlas`) with a precomputed centroid + bbox per country, used by the geography round |
 | `supabase/schema.sql` | The `questions` table (run once against the Supabase project) |
 | `scripts/generate-questions.js` | Generates new questions with Claude, skips near-duplicates, inserts into Supabase |
 | `.github/workflows/generate-questions.yml` | Runs the generator weekly (and on demand) |
@@ -96,6 +100,21 @@ everything else still runs as normal; the round itself still plays using the two
 The model can't reliably invent a real YouTube video ID, so it only proposes a search phrase for a famous
 clip (a music video, trailer, or well-known scene); the script resolves that to a real, embeddable video via
 the YouTube Data API and only stores the row if a match was found.
+
+### Geography round
+
+No extra secret or API needed — the round runs entirely from a bundled, label-free world borders dataset
+(`assets/world-countries.json`, built once from [Natural Earth](https://www.naturalearthdata.com/) via the
+`world-atlas` npm package and checked into the repo). The client fetches it once, projects the target
+country's region (a padded bounding box, not a tight shape-only crop) with a simple equirectangular
+projection, and draws borders plus a single pin — never any place names.
+
+Same principle as the video round: the model is never trusted to invent or place a country. The generation
+script samples a real country (with its real ISO code, centroid and bounding box) straight from the bundled
+dataset, and only asks the model to write the question text and plausible same-region wrong answers for that
+already-chosen country. `QUESTIONS_PER_GEO` (repo variable, default 5) controls how many new geography
+questions get generated per run. The round still plays without any Supabase setup, using the 8 fixed
+fallback countries in `src/questions.js`.
 
 ## Hosting
 
