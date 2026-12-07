@@ -559,7 +559,25 @@ function renderMap(svg, features, target) {
   const vMinLat = Math.max(-85, minLat - padLat), vMaxLat = Math.min(85, maxLat + padLat);
   const projX = lon => ((lon - vMinLon) / (vMaxLon - vMinLon)) * MAP_W;
   const projY = lat => ((vMaxLat - lat) / (vMaxLat - vMinLat)) * MAP_H;
-  function ringPath(ring) { return ring.map((c, i) => `${i === 0 ? 'M' : 'L'}${projX(c[0]).toFixed(1)},${projY(c[1]).toFixed(1)}`).join(' ') + 'Z'; }
+  // Draws a smoothed closed path through the ring's points instead of straight segments: a quadratic curve
+  // per vertex, each one ending at the midpoint to the next vertex, which rounds off every corner rather
+  // than tracing the simplified map data's angular line segments exactly - the quiz map just needs to read
+  // as a country's rough shape, not a precise survey, so trading a little accuracy for a smoother look is
+  // the right call here.
+  function ringPath(ring) {
+    const pts = ring.map(c => [projX(c[0]), projY(c[1])]);
+    const closed = pts.length > 1 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1];
+    const n = closed ? pts.length - 1 : pts.length;
+    if (n < 3) return pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ') + 'Z';
+    const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const m0 = mid(pts[n - 1], pts[0]);
+    let d = `M${m0[0].toFixed(1)},${m0[1].toFixed(1)}`;
+    for (let i = 0; i < n; i++) {
+      const m = mid(pts[i], pts[(i + 1) % n]);
+      d += ` Q${pts[i][0].toFixed(1)},${pts[i][1].toFixed(1)} ${m[0].toFixed(1)},${m[1].toFixed(1)}`;
+    }
+    return d + 'Z';
+  }
   function geomPath(geom) {
     const polys = geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates;
     return polys.map(poly => poly.map(ringPath).join(' ')).join(' ');
