@@ -94,7 +94,7 @@ Leaving `SUPA.url`/`SUPA.anonKey` blank runs the game entirely on the ~20-questi
 The video round ("Roll the Clip") needs one more, optional, repository secret: `YOUTUBE_API_KEY` (a YouTube
 Data API v3 key — free, see Google Cloud Console → APIs & Services → enable "YouTube Data API v3" →
 Credentials → Create API key). Without it, the generation workflow just skips topping up the video round and
-everything else still runs as normal; the round itself still plays using the two fallback clips in
+everything else still runs as normal; the round itself still plays using the fallback clips in
 `src/questions.js` either way.
 
 The model can't reliably invent a real YouTube video ID, so it only proposes a search phrase for a famous

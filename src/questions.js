@@ -35,11 +35,17 @@
     { category: 'Art & Literature', question: 'Who painted the "Mona Lisa"?', answers: ['Michelangelo', 'Raphael', 'Leonardo da Vinci', 'Donatello'], correctIndex: 2, imageQuery: 'Mona Lisa' }
   ];
 
-  // A couple of famous, long-lived YouTube videos so the video round is playable with zero Supabase setup,
-  // same spirit as FALLBACK above.
+  // A handful of famous, long-lived YouTube videos so the video round is playable with zero Supabase setup,
+  // same spirit as FALLBACK above. Each videoId is a real, verified upload (not model-guessed) - same
+  // principle as the generation script resolving a search phrase through the YouTube Data API rather than
+  // trusting a hallucinated ID.
   const FALLBACK_VIDEO = [
     { category: 'Music', question: 'What is the title of this song?', answers: ['Never Gonna Give You Up', 'Total Eclipse of the Heart', 'Take On Me', "Don't Stop Believin'"], correctIndex: 0, videoId: 'dQw4w9WgXcQ', videoStartSeconds: 0 },
-    { category: 'Music', question: 'Which song is this dance from?', answers: ['Gangnam Style', 'Macarena', 'Harlem Shake', 'Uptown Funk'], correctIndex: 0, videoId: '9bZkp7q19f0', videoStartSeconds: 0 }
+    { category: 'Music', question: 'Which song is this dance from?', answers: ['Gangnam Style', 'Macarena', 'Harlem Shake', 'Uptown Funk'], correctIndex: 0, videoId: '9bZkp7q19f0', videoStartSeconds: 0 },
+    { category: 'Music', question: 'What is the title of this song?', answers: ['Despacito', 'Bailando', 'La Bicicleta', 'Danza Kuduro'], correctIndex: 0, videoId: 'kJQP7kiw5Fk', videoStartSeconds: 0 },
+    { category: 'Music', question: 'Who sings this song?', answers: ['Shawn Mendes', 'Niall Horan', 'Ed Sheeran', 'Sam Smith'], correctIndex: 2, videoId: 'JGwWNGJdvx8', videoStartSeconds: 0 },
+    { category: 'Music', question: 'What is the title of this song?', answers: ['Treasure', 'Grenade', 'Uptown Funk', '24K Magic'], correctIndex: 2, videoId: 'OPf0YbXqDm0', videoStartSeconds: 0 },
+    { category: 'Music', question: 'Who is the artist in this video?', answers: ['Prince', 'Stevie Wonder', 'Michael Jackson', 'James Brown'], correctIndex: 2, videoId: 'Zi_XLOBDo_Y', videoStartSeconds: 0 }
   ];
 
   // A handful of fixed geography questions (real ISO codes, matching assets/world-countries.json) so the

@@ -185,9 +185,16 @@ const E = QuizEngine, Q = QuizQuestions;
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const COLS = ['#ff2fd6', '#2fe0ff', '#ffb13f', '#9b5cff', '#4dffb0', '#ff5d5d', '#5cffea', '#ffe84d'];
 const ANSWER_COLS = ['#2f6fe0', '#e8821c', '#36a94a', '#f0c419'];const IMG_CACHE = {};
+// Shared "has the question actually changed" key for the TV-only media loaders below (image/video/map).
+// q.id is unique when it comes from Supabase, but local fallback-bank questions have no id, and several
+// fallback questions can share near-identical text (e.g. every fallback geo question reads "Which country
+// is pinned on the map?") - keying on text alone would then treat two different questions as "the same"
+// and skip loading the new media entirely. Folding in the media-specific field (image query / video id /
+// country iso) makes the key unique even when the id and the question text both collide.
+function mediaKey(q, extra) { return q ? (q.id != null ? 'id:' + q.id : 'q:' + q.question + '|' + (extra || '')) : null; }
 let lastQImgKey = null;
 function loadQuestionImage(q) {
-  const key = (q && (q.id != null ? q.id : q.question)) || null;
+  const key = mediaKey(q, q && q.imageQuery);
   if (key === lastQImgKey) return;
   lastQImgKey = key;
   const wrap = $('qImgWrap'), pic = $('qImgPic');
@@ -214,7 +221,7 @@ function loadQuestionImage(q) {
 // the Wikipedia image lookup) since the embed URL is built straight from the question's own videoId.
 let lastQVideoKey = null;
 function loadQuestionVideo(q) {
-  const key = (q && (q.id != null ? q.id : q.question)) || null;
+  const key = mediaKey(q, q && q.videoId);
   if (key === lastQVideoKey) return;
   lastQVideoKey = key;
   const wrap = $('qVideoWrap'), frame = $('qVideoFrame');
@@ -222,6 +229,18 @@ function loadQuestionVideo(q) {
   const start = q.videoStartSeconds || 0;
   frame.src = `https://www.youtube.com/embed/${encodeURIComponent(q.videoId)}?autoplay=1&start=${start}&end=${start + 20}&controls=0&rel=0&modestbranding=1&playsinline=1`;
   wrap.classList.remove('hidden');
+}
+// Moving to a non-video question already stops the clip (loadQuestionVideo above clears the iframe src
+// whenever the new question has no videoId), and moving to another video question replaces the src with
+// the new clip - but neither of those runs once the question card itself goes away (reveal -> recap,
+// round -> round, or match end), because renderQuestion() (which calls loadQuestionVideo) is only invoked
+// while phase is 'question'/'reveal'. The embed's own end= param usually stops playback near the question
+// timer's end anyway, but that's an approximation, not a guarantee - clearing the src here is what actually
+// guarantees the clip (and its audio) can't keep running quietly once its card is hidden.
+function stopQuestionVideo() {
+  if (lastQVideoKey === null) return; // nothing loaded, nothing to stop
+  lastQVideoKey = null;
+  $('qVideoWrap').classList.add('hidden'); $('qVideoFrame').src = '';
 }
 
 // geography round: a label-free map, shown on the TV only (same NET.mode === 'host' guard as the image
@@ -236,7 +255,7 @@ function loadMapData() {
   return mapDataPromise;
 }
 function loadQuestionMap(q) {
-  const key = (q && (q.id != null ? q.id : q.question)) || null;
+  const key = mediaKey(q, q && q.geoCountryIso);
   if (key === lastQMapKey) return;
   lastQMapKey = key;
   const wrap = $('qMapWrap'), svg = $('qMapSvg');
@@ -574,6 +593,7 @@ function renderGame() {
   $('recapCard').classList.toggle('hidden', state.phase !== 'recap');
   $('finishedCard').classList.toggle('hidden', state.phase !== 'finished');
   if (state.phase === 'question' || state.phase === 'reveal') renderQuestion();
+  else if (NET.mode === 'host') stopQuestionVideo();
   if (state.phase === 'recap') $('recapList').innerHTML = E.byScore(state).map(p => `<div>${esc(p.name)} — ${p.score}</div>`).join('');
   if (state.phase === 'finished') $('finishedList').innerHTML = E.byScore(state).map((p, i) => `<div>${i + 1}. ${esc(p.name)} — ${p.score}</div>`).join('');
 }
