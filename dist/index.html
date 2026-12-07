@@ -84,6 +84,11 @@
   .stakeRow{display:flex;align-items:center;gap:10px;margin:10px 0}
   .stakeRow input[type=range]{flex:1}
   #netBar{position:fixed;top:0;left:0;right:0;text-align:center;padding:4px;background:rgba(0,0,0,.6);font-size:.85em;z-index:5}
+  .roundPicker{margin-top:18px;padding:10px 14px;border:1px dashed rgba(255,255,255,.25);border-radius:12px;background:rgba(0,0,0,.2)}
+  .roundPickerTitle{font-size:.8em;text-transform:uppercase;letter-spacing:.08em;color:var(--gold);margin-bottom:8px}
+  .roundPickerTitle span{color:rgba(255,255,255,.5);text-transform:none;letter-spacing:0;font-weight:400}
+  .roundPickerList{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:center}
+  .roundPickerList label{display:flex;align-items:center;gap:6px;font-size:.9em;cursor:pointer}
 </style>
 <body>
 <div id="netBar" class="hidden"></div>
@@ -116,6 +121,10 @@
     </div>
     <div class="avatars" id="lobbySeats"></div>
     <p class="lead" id="lobbyNote"></p>
+    <div class="roundPicker" id="roundPicker">
+      <div class="roundPickerTitle">Rounds to play <span>(testing — leave all on for a normal game)</span></div>
+      <div class="roundPickerList" id="roundPickerList"></div>
+    </div>
     <button id="startBtn" disabled>Start game</button>
   </div>
 
@@ -761,6 +770,33 @@ function setPhonePhoto(id, photo) {
   seat.photo = (photo === null || okPhoto(photo)) ? photo : seat.photo;
   lobbyChanged();
 }
+// Testing aid: lets the host pick which rounds to include in the next match, so testing one round (e.g. a
+// newly added one) doesn't mean playing through the whole game to reach it. Defaults to everything on, so
+// a normal game is unaffected unless the host deliberately unchecks something. Order here is always the
+// order rounds are played in, regardless of click order.
+const ROUND_DEFS = [
+  { type: 'pointBuilder', label: 'Point Builder', fetch: rng => Q.fetchQuestions(SUPA, 6, rng) },
+  { type: 'fastestFinger', label: 'Fastest Finger', fetch: rng => Q.fetchQuestions(SUPA, 5, rng) },
+  { type: 'stealOrShare', label: 'Steal or Share', fetch: rng => Q.fetchQuestions(SUPA, 5, rng) },
+  { type: 'videoRound', label: 'Roll the Clip', fetch: rng => Q.fetchVideoQuestions(SUPA, 5, rng) },
+  { type: 'geoRound', label: 'Where In The World', fetch: rng => Q.fetchGeoQuestions(SUPA, 5, rng) },
+  { type: 'lastPlace', label: 'Last Place Takes the Hit', fetch: rng => Q.fetchQuestions(SUPA, 5, rng) },
+  { type: 'bigPoints', label: 'Big Points', fetch: rng => Q.fetchQuestions(SUPA, 3, rng).then(qs => qs.map(q => Object.assign({ value: 1000 }, q))) }
+];
+function renderRoundPicker() {
+  let saved; try { saved = JSON.parse(lsGet('quizRoundPicks') || 'null'); } catch (e) { saved = null; }
+  $('roundPickerList').innerHTML = ROUND_DEFS.map(r => {
+    const checked = !saved || saved.includes(r.type);
+    return `<label><input type="checkbox" data-type="${r.type}" ${checked ? 'checked' : ''}>${esc(r.label)}</label>`;
+  }).join('');
+  $('roundPickerList').querySelectorAll('input').forEach(cb => cb.onchange = () => {
+    lsSet('quizRoundPicks', JSON.stringify(selectedRoundTypes()));
+  });
+}
+function selectedRoundTypes() {
+  const picked = [...$('roundPickerList').querySelectorAll('input:checked')].map(cb => cb.dataset.type);
+  return picked.length ? picked : ROUND_DEFS.map(r => r.type); // nothing ticked -> fall back to everything rather than an empty game
+}
 function renderTvLobby() {
   $('lobbyCode').textContent = NET.code;
   $('lobbyUrl').textContent = (location.origin + location.pathname + '?join=' + NET.code).replace(/^https?:\/\//, '');
@@ -775,24 +811,9 @@ async function tvStart() {
   if (!seats.length) return;
   $('lobbyNote').textContent = 'Fetching questions…';
   const rng = mulberry(Date.now());
-  const [pointQs, fingerQs, stealQs, videoQs, geoQs, lastQs, bigQs] = await Promise.all([
-    Q.fetchQuestions(SUPA, 6, rng),
-    Q.fetchQuestions(SUPA, 5, rng),
-    Q.fetchQuestions(SUPA, 5, rng),
-    Q.fetchVideoQuestions(SUPA, 5, rng),
-    Q.fetchGeoQuestions(SUPA, 5, rng),
-    Q.fetchQuestions(SUPA, 5, rng),
-    Q.fetchQuestions(SUPA, 3, rng).then(qs => qs.map(q => Object.assign({ value: 1000 }, q)))
-  ]);
-  const rounds = [
-    { type: 'pointBuilder', questions: pointQs },
-    { type: 'fastestFinger', questions: fingerQs },
-    { type: 'stealOrShare', questions: stealQs },
-    { type: 'videoRound', questions: videoQs },
-    { type: 'geoRound', questions: geoQs },
-    { type: 'lastPlace', questions: lastQs },
-    { type: 'bigPoints', questions: bigQs }
-  ];
+  const picked = ROUND_DEFS.filter(r => selectedRoundTypes().includes(r.type));
+  const questionSets = await Promise.all(picked.map(r => r.fetch(rng)));
+  const rounds = picked.map((r, i) => ({ type: r.type, questions: questionSets[i] }));
   state = E.createGame({ players: seats.map(s => ({ name: s.name, phone: s.phone, photo: s.photo })), rounds });
   NET.started = true;
   E.startRound(state);
@@ -916,7 +937,7 @@ function showScreen(name) {
 // ---------------------------------------------------------------- start-up
 if (NET.mode === 'host') {
   NET.id = 'tv'; NET.code = lsGet('quizRoom') || newCode(); lsSet('quizRoom', NET.code);
-  showScreen('tvLobby'); initStage(); netConnect();
+  showScreen('tvLobby'); initStage(); netConnect(); renderRoundPicker();
   loadQR().then(q => { if (!q) return; const qr = q(0, 'M'); qr.addData(location.origin + location.pathname + '?join=' + NET.code); qr.make(); $('lobbyQR').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 1, scalable: true }); });
   $('startBtn').onclick = tvStart;
 } else if (NET.mode === 'player') {
