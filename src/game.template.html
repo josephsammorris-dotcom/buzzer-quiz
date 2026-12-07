@@ -227,7 +227,8 @@ function loadQuestionVideo(q) {
   const wrap = $('qVideoWrap'), frame = $('qVideoFrame');
   if (!q || !q.videoId) { wrap.classList.add('hidden'); frame.src = ''; return; }
   const start = q.videoStartSeconds || 0;
-  frame.src = `https://www.youtube.com/embed/${encodeURIComponent(q.videoId)}?autoplay=1&start=${start}&end=${start + 20}&controls=0&rel=0&modestbranding=1&playsinline=1`;
+  const mute = q.videoMuted ? '&mute=1' : '';
+  frame.src = `https://www.youtube.com/embed/${encodeURIComponent(q.videoId)}?autoplay=1&start=${start}&end=${start + 20}&controls=0&rel=0&modestbranding=1&playsinline=1${mute}`;
   wrap.classList.remove('hidden');
 }
 // Moving to a non-video question already stops the clip (loadQuestionVideo above clears the iframe src

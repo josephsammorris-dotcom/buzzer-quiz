@@ -45,7 +45,8 @@
     { category: 'Music', question: 'What is the title of this song?', answers: ['Despacito', 'Bailando', 'La Bicicleta', 'Danza Kuduro'], correctIndex: 0, videoId: 'kJQP7kiw5Fk', videoStartSeconds: 0 },
     { category: 'Music', question: 'Who sings this song?', answers: ['Shawn Mendes', 'Niall Horan', 'Ed Sheeran', 'Sam Smith'], correctIndex: 2, videoId: 'JGwWNGJdvx8', videoStartSeconds: 0 },
     { category: 'Music', question: 'What is the title of this song?', answers: ['Treasure', 'Grenade', 'Uptown Funk', '24K Magic'], correctIndex: 2, videoId: 'OPf0YbXqDm0', videoStartSeconds: 0 },
-    { category: 'Music', question: 'Who is the artist in this video?', answers: ['Prince', 'Stevie Wonder', 'Michael Jackson', 'James Brown'], correctIndex: 2, videoId: 'Zi_XLOBDo_Y', videoStartSeconds: 0 }
+    { category: 'Music', question: 'Who is the artist in this video?', answers: ['Prince', 'Stevie Wonder', 'Michael Jackson', 'James Brown'], correctIndex: 2, videoId: 'Zi_XLOBDo_Y', videoStartSeconds: 0 },
+    { category: 'Showbiz & Celebrity', question: 'What year did this video go viral?', answers: ['2005', '2007', '2009', '2011'], correctIndex: 1, videoId: '_OBlgSz8sSM', videoStartSeconds: 0 }
   ];
 
   // A handful of fixed geography questions (real ISO codes, matching assets/world-countries.json) so the
@@ -99,7 +100,7 @@
           const rows = await res.json();
           if (rows.length) return shuffle(rng, rows.map(r => ({
             id: r.id, category: r.category, question: r.question, answers: r.answers, correctIndex: r.correct_index,
-            videoId: r.video_id, videoStartSeconds: r.video_start_seconds || 0, imageQuery: null
+            videoId: r.video_id, videoStartSeconds: r.video_start_seconds || 0, videoMuted: !!r.video_muted, imageQuery: null
           }))).slice(0, count);
         }
       } catch (e) { /* fall through to local bank */ }

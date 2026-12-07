@@ -98,8 +98,14 @@ everything else still runs as normal; the round itself still plays using the fal
 `src/questions.js` either way.
 
 The model can't reliably invent a real YouTube video ID, so it only proposes a search phrase for a famous
-clip (a music video, trailer, or well-known scene); the script resolves that to a real, embeddable video via
-the YouTube Data API and only stores the row if a match was found.
+clip; the script resolves that to a real, embeddable video via the YouTube Data API and only stores the row
+if a match was found.
+
+Clips cover more than just songs — depending on category: music videos; film trailers; an iconic single
+scene or line ("which film is this from?"); a TV show's opening title sequence ("which show is this the
+intro to?"); viral internet moments ("what year did this happen?"); game-show moments ("which show is
+this?"); and famous sporting goals/plays ("who did this?"). Sport clips are always muted (`video_muted` in
+Supabase / `videoMuted` in the local fallback bank) since commentary would usually give the answer away.
 
 ### Geography round
 

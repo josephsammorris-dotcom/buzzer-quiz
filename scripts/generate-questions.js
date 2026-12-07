@@ -26,8 +26,18 @@ const PER_CATEGORY = Number(process.env.QUESTIONS_PER_CATEGORY || 6);
 const MIX_CURRENT = 0.3; // roughly this fraction of each batch asks for recent/current-affairs questions
 
 // Video questions only make sense for categories with well-known, findable clips.
-const VIDEO_CATEGORIES = ['Music', 'Film & TV', 'Showbiz & Celebrity'];
+const VIDEO_CATEGORIES = ['Music', 'Film & TV', 'Showbiz & Celebrity', 'Sport'];
 const PER_VIDEO_CATEGORY = Number(process.env.QUESTIONS_PER_VIDEO_CATEGORY || 3);
+
+// Per-category guidance for what kind of clip to ask for, so the video round covers more than just songs
+// (see README for the full rundown of clip types). Categories not listed here fall back to the generic
+// description below. "mute" tells the client to strip audio from the embed (no commentary) so the clip
+// itself, not a commentator naming it, gives away the answer.
+const VIDEO_CLIP_GUIDANCE = {
+  'Film & TV': 'Mix these clip types across the batch: (a) official film trailers; (b) a single iconic scene or line of dialogue, phrased as "Which film is this line/scene from?"; (c) a TV show\'s official opening title sequence, phrased as "Which TV show is this the intro to?". Use only clips well-known and findable enough to have a genuine YouTube upload (an official channel, or a licensed clip channel like Movieclips).',
+  'Showbiz & Celebrity': 'Mix these clip types across the batch: (a) well-known viral internet video moments, with the question asking "What year did this go viral?" or "What year was this filmed?" rather than naming the clip; (b) memorable TV game-show moments, phrased as "Which game show is this from?".',
+  'Sport': 'Famous sporting goals, plays or moments (football goals, slam dunks, track records, etc.), phrased as "Which player scored/did this?" or "Who is this?". These almost always have commentary over the top that would give away the answer, so set "mute": true for every question in this category.'
+};
 
 // Geography (map) round. Stored under the same 'Geography' category as regular trivia, distinguished by
 // having geo_country_iso set.
@@ -89,8 +99,10 @@ async function generate(category, count, type) {
 // clip), then resolves each search phrase to a real YouTube video via the Data API. A candidate is dropped
 // entirely if YouTube returns nothing — better to generate fewer video questions than to store a guessed ID.
 async function generateVideoCandidates(category, count) {
-  const prompt = `Write ${count} multiple-choice quiz questions in the category "${category}" that work as a "video round" - each one is answered after watching a short clip (a music video, film trailer, famous TV/movie scene, or well-known viral clip), not from the question text alone. Use only videos famous and well-established enough to have an official or clearly-the-real-thing YouTube upload.`;
-  const sys = 'You write "video round" quiz questions for a party trivia game - the player watches a clip, then answers. Reply with ONLY a JSON array, no prose, no markdown fences. Each item: {"question": string, "answers": [string,string,string,string], "correctIndex": 0-3, "difficulty": 1-3, "videoSearch": string}. Exactly one correct answer, four plausible non-overlapping answers, concise question text. "videoSearch" is a plain search phrase a human would type into YouTube to find THIS EXACT clip (e.g. "Queen Bohemian Rhapsody official music video", "Jaws 1975 official trailer") - specific enough to find the real thing, not a generic description.';
+  const guidance = VIDEO_CLIP_GUIDANCE[category] ||
+    'Use a music video, film trailer, famous TV/movie scene, or well-known viral clip, not from the question text alone.';
+  const prompt = `Write ${count} multiple-choice quiz questions in the category "${category}" that work as a "video round" - each one is answered after watching a short clip. ${guidance} Use only videos famous and well-established enough to have an official or clearly-the-real-thing YouTube upload.`;
+  const sys = 'You write "video round" quiz questions for a party trivia game - the player watches a clip, then answers. Reply with ONLY a JSON array, no prose, no markdown fences. Each item: {"question": string, "answers": [string,string,string,string], "correctIndex": 0-3, "difficulty": 1-3, "videoSearch": string, "mute": boolean}. Exactly one correct answer, four plausible non-overlapping answers, concise question text. "videoSearch" is a plain search phrase a human would type into YouTube to find THIS EXACT clip (e.g. "Queen Bohemian Rhapsody official music video", "Jaws 1975 official trailer") - specific enough to find the real thing, not a generic description. "mute" is true only when the clip\'s own audio (commentary, narration, a host saying the answer) would give away or spoil the answer - false otherwise (e.g. music videos, trailers, dialogue scenes should stay unmuted).';
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
@@ -106,6 +118,7 @@ async function generateVideoCandidates(category, count) {
     correct_index: Number.isInteger(q.correctIndex) ? q.correctIndex : null,
     difficulty: [1, 2, 3].includes(q.difficulty) ? q.difficulty : 2,
     videoSearch: q.videoSearch ? String(q.videoSearch).trim() : null,
+    video_muted: q.mute === true || category === 'Sport',
     type: 'historical'
   })).filter(q => q.question && q.answers && q.correct_index !== null && q.videoSearch);
 }
