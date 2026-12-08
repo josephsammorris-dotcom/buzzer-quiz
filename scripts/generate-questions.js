@@ -57,16 +57,30 @@ function need(name, v) { if (!v) { console.error(`Missing ${name} — set it as 
 need('SUPABASE_URL', SUPABASE_URL); need('SUPABASE_SERVICE_ROLE_KEY', SUPABASE_KEY); need('GEMINI_API_KEY', GEMINI_KEY);
 if (!YOUTUBE_KEY) console.log('No YOUTUBE_API_KEY set — skipping the video round top-up this run.');
 
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
 // Single shared call into Gemini's Interactions API (the model never sees or invents real-world IDs/facts
 // directly trusted into the DB - see the YouTube/geography comments below for how those stay verified).
 // Asks for a plain JSON array in the system instruction and parses it the same way regardless of caller.
-async function callModel(sys, prompt, label) {
+// Gemini's free tier occasionally returns 429 (rate limited) or 503 (temporarily overloaded) — both are
+// transient, so retry a few times with backoff before giving up, rather than failing the whole run over
+// what's usually a few seconds of congestion.
+async function callModel(sys, prompt, label, attempt = 1) {
   const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
     body: JSON.stringify({ model: GEMINI_MODEL, system_instruction: sys, input: prompt, generation_config: { max_output_tokens: 2000 } })
   });
-  if (!res.ok) throw new Error(`Gemini API failed for ${label}: ${res.status} ${await res.text()}`);
+  if (!res.ok) {
+    const bodyText = await res.text();
+    if ((res.status === 503 || res.status === 429) && attempt < 4) {
+      const delayMs = attempt * 5000; // 5s, 10s, 15s
+      console.log(`Gemini API ${res.status} for ${label} (attempt ${attempt}/4), retrying in ${delayMs / 1000}s...`);
+      await sleep(delayMs);
+      return callModel(sys, prompt, label, attempt + 1);
+    }
+    throw new Error(`Gemini API failed for ${label}: ${res.status} ${bodyText}`);
+  }
   const data = await res.json();
   if (data.status && data.status !== 'completed') throw new Error(`Gemini API returned status "${data.status}" instead of "completed" for ${label}`);
   const step = (data.steps || []).find(s => s.type === 'model_output');
@@ -191,34 +205,42 @@ async function insert(rows) {
 async function main() {
   let totalInserted = 0;
   for (const category of CATEGORIES) {
-    const existing = await existingQuestions(category);
-    const currentCount = Math.round(PER_CATEGORY * MIX_CURRENT);
-    const historicalCount = PER_CATEGORY - currentCount;
-    const candidates = [
-      ...(historicalCount ? await generate(category, historicalCount, 'historical') : []),
-      ...(currentCount ? await generate(category, currentCount, 'current') : [])
-    ];
-    const fresh = candidates.filter(c => !existing.some(e => similar(e, c.question)));
-    await insert(fresh);
-    console.log(`${category}: generated ${candidates.length}, inserted ${fresh.length} (skipped ${candidates.length - fresh.length} near-duplicates)`);
-    totalInserted += fresh.length;
+    try {
+      const existing = await existingQuestions(category);
+      const currentCount = Math.round(PER_CATEGORY * MIX_CURRENT);
+      const historicalCount = PER_CATEGORY - currentCount;
+      const candidates = [
+        ...(historicalCount ? await generate(category, historicalCount, 'historical') : []),
+        ...(currentCount ? await generate(category, currentCount, 'current') : [])
+      ];
+      const fresh = candidates.filter(c => !existing.some(e => similar(e, c.question)));
+      await insert(fresh);
+      console.log(`${category}: generated ${candidates.length}, inserted ${fresh.length} (skipped ${candidates.length - fresh.length} near-duplicates)`);
+      totalInserted += fresh.length;
+    } catch (e) {
+      console.log(`${category} top-up failed, continuing with the rest:`, e.message);
+    }
   }
 
   if (YOUTUBE_KEY) {
     for (const category of VIDEO_CATEGORIES) {
-      const existing = await existingQuestions(category);
-      const candidates = await generateVideoCandidates(category, PER_VIDEO_CATEGORY);
-      const fresh = candidates.filter(c => !existing.some(e => similar(e, c.question)));
-      const resolved = [];
-      for (const c of fresh) {
-        const videoId = await resolveYouTubeId(c.videoSearch);
-        if (!videoId) { console.log(`${category}/video: no YouTube match for "${c.videoSearch}", skipping`); continue; }
-        const { videoSearch, ...row } = c;
-        resolved.push(Object.assign(row, { video_id: videoId, video_start_seconds: 0 }));
+      try {
+        const existing = await existingQuestions(category);
+        const candidates = await generateVideoCandidates(category, PER_VIDEO_CATEGORY);
+        const fresh = candidates.filter(c => !existing.some(e => similar(e, c.question)));
+        const resolved = [];
+        for (const c of fresh) {
+          const videoId = await resolveYouTubeId(c.videoSearch);
+          if (!videoId) { console.log(`${category}/video: no YouTube match for "${c.videoSearch}", skipping`); continue; }
+          const { videoSearch, ...row } = c;
+          resolved.push(Object.assign(row, { video_id: videoId, video_start_seconds: 0 }));
+        }
+        await insert(resolved);
+        console.log(`${category}/video: generated ${candidates.length}, resolved+inserted ${resolved.length}`);
+        totalInserted += resolved.length;
+      } catch (e) {
+        console.log(`${category}/video top-up failed, continuing with the rest:`, e.message);
       }
-      await insert(resolved);
-      console.log(`${category}/video: generated ${candidates.length}, resolved+inserted ${resolved.length}`);
-      totalInserted += resolved.length;
     }
   }
 
