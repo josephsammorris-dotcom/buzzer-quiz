@@ -3,10 +3,8 @@
  * already in Supabase. Run by .github/workflows/generate-questions.yml on a schedule.
  *
  * Needs three secrets (set as GitHub repo secrets, never committed):
- *   GEMINI_API_KEY             — to generate the questions, via Google's Gemini API (free tier - no card
- *                                 needed, create a key at aistudio.google.com/apikey). Optionally override
- *                                 the model with a GEMINI_MODEL repo variable/secret if Google retires the
- *                                 default one below.
+ *   ANTHROPIC_API_KEY         — to generate the questions, via Anthropic's API (console.anthropic.com,
+ *                                 pay-as-you-go usage credits, no subscription needed).
  *   SUPABASE_URL              — e.g. https://xxxx.supabase.co
  *   SUPABASE_SERVICE_ROLE_KEY — service-role key (insert bypasses RLS; never expose this key to the game client)
  * Plus one more, optional — without it the video round just doesn't get topped up (everything else still runs):
@@ -49,12 +47,11 @@ const PER_GEO = Number(process.env.QUESTIONS_PER_GEO || 5);
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const GEMINI_KEY = process.env.GEMINI_API_KEY;
-const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY;
 const YOUTUBE_KEY = process.env.YOUTUBE_API_KEY;
 
 function need(name, v) { if (!v) { console.error(`Missing ${name} — set it as a repo secret.`); process.exit(1); } }
-need('SUPABASE_URL', SUPABASE_URL); need('SUPABASE_SERVICE_ROLE_KEY', SUPABASE_KEY); need('GEMINI_API_KEY', GEMINI_KEY);
+need('SUPABASE_URL', SUPABASE_URL); need('SUPABASE_SERVICE_ROLE_KEY', SUPABASE_KEY); need('ANTHROPIC_API_KEY', ANTHROPIC_KEY);
 if (!YOUTUBE_KEY) console.log('No YOUTUBE_API_KEY set — skipping the video round top-up this run.');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -75,24 +72,24 @@ async function fetchWithTimeout(url, options = {}, ms = 30000) {
   }
 }
 
-// Single shared call into Gemini's Interactions API (the model never sees or invents real-world IDs/facts
+// Single shared call into Anthropic's Messages API (the model never sees or invents real-world IDs/facts
 // directly trusted into the DB - see the YouTube/geography comments below for how those stay verified).
-// Asks for a plain JSON array in the system instruction and parses it the same way regardless of caller.
-// Gemini's free tier occasionally returns 429 (rate limited) or 503 (temporarily overloaded), or just hangs
-// — all transient, so retry a few times with backoff before giving up, rather than failing (or hanging) the
-// whole run over what's usually a few seconds of congestion.
+// Asks for a plain JSON array in the system prompt and parses it the same way regardless of caller.
+// Anthropic occasionally returns 429 (rate limited) or 529 (temporarily overloaded), or a request can just
+// hang — all transient, so retry a few times with backoff before giving up, rather than failing (or hanging)
+// the whole run over what's usually a few seconds of congestion.
 async function callModel(sys, prompt, label, attempt = 1) {
   let res;
   try {
-    res = await fetchWithTimeout('https://generativelanguage.googleapis.com/v1beta/interactions', {
+    res = await fetchWithTimeout('https://api.anthropic.com/v1/messages', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
-      body: JSON.stringify({ model: GEMINI_MODEL, system_instruction: sys, input: prompt, generation_config: { max_output_tokens: 2000 } })
+      headers: { 'content-type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: 'claude-sonnet-5', max_tokens: 2000, system: sys, messages: [{ role: 'user', content: prompt }] })
     }, 30000);
   } catch (e) {
     if (attempt < 4) {
       const delayMs = attempt * 5000;
-      console.log(`Gemini API call failed for ${label} (${e.message}), attempt ${attempt}/4, retrying in ${delayMs / 1000}s...`);
+      console.log(`Anthropic API call failed for ${label} (${e.message}), attempt ${attempt}/4, retrying in ${delayMs / 1000}s...`);
       await sleep(delayMs);
       return callModel(sys, prompt, label, attempt + 1);
     }
@@ -100,18 +97,16 @@ async function callModel(sys, prompt, label, attempt = 1) {
   }
   if (!res.ok) {
     const bodyText = await res.text();
-    if ((res.status === 503 || res.status === 429) && attempt < 4) {
+    if ((res.status === 529 || res.status === 429) && attempt < 4) {
       const delayMs = attempt * 5000; // 5s, 10s, 15s
-      console.log(`Gemini API ${res.status} for ${label} (attempt ${attempt}/4), retrying in ${delayMs / 1000}s...`);
+      console.log(`Anthropic API ${res.status} for ${label} (attempt ${attempt}/4), retrying in ${delayMs / 1000}s...`);
       await sleep(delayMs);
       return callModel(sys, prompt, label, attempt + 1);
     }
-    throw new Error(`Gemini API failed for ${label}: ${res.status} ${bodyText}`);
+    throw new Error(`Anthropic API failed for ${label}: ${res.status} ${bodyText}`);
   }
   const data = await res.json();
-  if (data.status && data.status !== 'completed') throw new Error(`Gemini API returned status "${data.status}" instead of "completed" for ${label}`);
-  const step = (data.steps || []).find(s => s.type === 'model_output');
-  const text = step ? (step.content || []).filter(c => c.type === 'text').map(c => c.text || '').join('') : '';
+  const text = (data.content || []).map(b => b.text || '').join('');
   let items; try { items = JSON.parse(text.trim().replace(/^```json\s*|```$/g, '')); } catch (e) { console.error(`Could not parse model output for ${label}:\n`, text); return []; }
   return Array.isArray(items) ? items : [];
 }
