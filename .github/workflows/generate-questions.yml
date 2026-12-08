@@ -12,6 +12,9 @@ concurrency:
 jobs:
   generate:
     runs-on: ubuntu-latest
+    timeout-minutes: 10 # backstop: every fetch in the script now has its own 30s timeout, so this should
+                         # only ever trigger if something is genuinely wedged — and with queued (not
+                         # overlapping) runs, a run stuck forever would otherwise block every run after it
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

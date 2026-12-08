@@ -59,18 +59,45 @@ if (!YOUTUBE_KEY) console.log('No YOUTUBE_API_KEY set — skipping the video rou
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// Plain fetch() never times out on its own — if a request just hangs (no response, connection stalls,
+// etc.) rather than cleanly erroring, we'd wait forever. Every outbound call in this script goes through
+// this wrapper so a hung request fails after `ms` and can be retried/reported like any other error.
+async function fetchWithTimeout(url, options = {}, ms = 30000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error(`Request timed out after ${ms / 1000}s: ${url}`);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Single shared call into Gemini's Interactions API (the model never sees or invents real-world IDs/facts
 // directly trusted into the DB - see the YouTube/geography comments below for how those stay verified).
 // Asks for a plain JSON array in the system instruction and parses it the same way regardless of caller.
-// Gemini's free tier occasionally returns 429 (rate limited) or 503 (temporarily overloaded) — both are
-// transient, so retry a few times with backoff before giving up, rather than failing the whole run over
-// what's usually a few seconds of congestion.
+// Gemini's free tier occasionally returns 429 (rate limited) or 503 (temporarily overloaded), or just hangs
+// — all transient, so retry a few times with backoff before giving up, rather than failing (or hanging) the
+// whole run over what's usually a few seconds of congestion.
 async function callModel(sys, prompt, label, attempt = 1) {
-  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
-    body: JSON.stringify({ model: GEMINI_MODEL, system_instruction: sys, input: prompt, generation_config: { max_output_tokens: 2000 } })
-  });
+  let res;
+  try {
+    res = await fetchWithTimeout('https://generativelanguage.googleapis.com/v1beta/interactions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+      body: JSON.stringify({ model: GEMINI_MODEL, system_instruction: sys, input: prompt, generation_config: { max_output_tokens: 2000 } })
+    }, 30000);
+  } catch (e) {
+    if (attempt < 4) {
+      const delayMs = attempt * 5000;
+      console.log(`Gemini API call failed for ${label} (${e.message}), attempt ${attempt}/4, retrying in ${delayMs / 1000}s...`);
+      await sleep(delayMs);
+      return callModel(sys, prompt, label, attempt + 1);
+    }
+    throw e;
+  }
   if (!res.ok) {
     const bodyText = await res.text();
     if ((res.status === 503 || res.status === 429) && attempt < 4) {
@@ -100,7 +127,7 @@ function similar(a, b) {
 }
 
 async function existingQuestions(category) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/questions?category=eq.${encodeURIComponent(category)}&select=question`, {
+  const res = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/questions?category=eq.${encodeURIComponent(category)}&select=question`, {
     headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + SUPABASE_KEY }
   });
   if (!res.ok) throw new Error(`Supabase read failed for ${category}: ${res.status}`);
@@ -185,7 +212,7 @@ async function generateGeoCandidates(countries) {
 
 async function resolveYouTubeId(searchPhrase) {
   const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=1&videoEmbeddable=true&q=${encodeURIComponent(searchPhrase)}&key=${YOUTUBE_KEY}`;
-  const res = await fetch(url);
+  const res = await fetchWithTimeout(url);
   if (!res.ok) { console.error(`YouTube search failed for "${searchPhrase}": ${res.status} ${await res.text()}`); return null; }
   const data = await res.json();
   const id = data.items && data.items[0] && data.items[0].id && data.items[0].id.videoId;
@@ -194,7 +221,7 @@ async function resolveYouTubeId(searchPhrase) {
 
 async function insert(rows) {
   if (!rows.length) return;
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/questions`, {
+  const res = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/questions`, {
     method: 'POST',
     headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + SUPABASE_KEY, 'content-type': 'application/json', prefer: 'return=minimal,resolution=ignore-duplicates' },
     body: JSON.stringify(rows)
