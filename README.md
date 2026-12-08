@@ -81,7 +81,8 @@ Or with npm: `npm run build`, `npm test`.
    are safe to ship client-side — the table's Row Level Security only lets the anon key read questions and
    mark them used, never insert).
 3. Add three **repository secrets** (Settings → Secrets and variables → Actions) so the generation workflow
-   can run: `ANTHROPIC_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (the service-role key, not the
+   can run: `GEMINI_API_KEY` (free — no card needed, create one at aistudio.google.com/apikey),
+   `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (the service-role key, not the
    anon key — keep it out of the client code entirely).
 4. Trigger the **Generate quiz questions** workflow once manually (Actions tab → Run workflow) to seed the
    pool before the first game night; after that it tops itself up automatically every 15 minutes, so the

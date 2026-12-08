@@ -3,7 +3,10 @@
  * already in Supabase. Run by .github/workflows/generate-questions.yml on a schedule.
  *
  * Needs three secrets (set as GitHub repo secrets, never committed):
- *   ANTHROPIC_API_KEY        — to generate the questions
+ *   GEMINI_API_KEY             — to generate the questions, via Google's Gemini API (free tier - no card
+ *                                 needed, create a key at aistudio.google.com/apikey). Optionally override
+ *                                 the model with a GEMINI_MODEL repo variable/secret if Google retires the
+ *                                 default one below.
  *   SUPABASE_URL              — e.g. https://xxxx.supabase.co
  *   SUPABASE_SERVICE_ROLE_KEY — service-role key (insert bypasses RLS; never expose this key to the game client)
  * Plus one more, optional — without it the video round just doesn't get topped up (everything else still runs):
@@ -46,12 +49,31 @@ const PER_GEO = Number(process.env.QUESTIONS_PER_GEO || 5);
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY;
+const GEMINI_KEY = process.env.GEMINI_API_KEY;
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 const YOUTUBE_KEY = process.env.YOUTUBE_API_KEY;
 
 function need(name, v) { if (!v) { console.error(`Missing ${name} — set it as a repo secret.`); process.exit(1); } }
-need('SUPABASE_URL', SUPABASE_URL); need('SUPABASE_SERVICE_ROLE_KEY', SUPABASE_KEY); need('ANTHROPIC_API_KEY', ANTHROPIC_KEY);
+need('SUPABASE_URL', SUPABASE_URL); need('SUPABASE_SERVICE_ROLE_KEY', SUPABASE_KEY); need('GEMINI_API_KEY', GEMINI_KEY);
 if (!YOUTUBE_KEY) console.log('No YOUTUBE_API_KEY set — skipping the video round top-up this run.');
+
+// Single shared call into Gemini's Interactions API (the model never sees or invents real-world IDs/facts
+// directly trusted into the DB - see the YouTube/geography comments below for how those stay verified).
+// Asks for a plain JSON array in the system instruction and parses it the same way regardless of caller.
+async function callModel(sys, prompt, label) {
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+    body: JSON.stringify({ model: GEMINI_MODEL, system_instruction: sys, input: prompt, generation_config: { max_output_tokens: 2000 } })
+  });
+  if (!res.ok) throw new Error(`Gemini API failed for ${label}: ${res.status} ${await res.text()}`);
+  const data = await res.json();
+  if (data.status && data.status !== 'completed') throw new Error(`Gemini API returned status "${data.status}" instead of "completed" for ${label}`);
+  const step = (data.steps || []).find(s => s.type === 'model_output');
+  const text = step ? (step.content || []).filter(c => c.type === 'text').map(c => c.text || '').join('') : '';
+  let items; try { items = JSON.parse(text.trim().replace(/^```json\s*|```$/g, '')); } catch (e) { console.error(`Could not parse model output for ${label}:\n`, text); return []; }
+  return Array.isArray(items) ? items : [];
+}
 
 const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 function similar(a, b) {
@@ -76,16 +98,8 @@ async function generate(category, count, type) {
     ? `Write ${count} multiple-choice quiz questions in the category "${category}", about genuinely recent, well-known events, releases or results (the kind a general audience would follow) rather than obscure trivia. Avoid anything likely to change or go stale within a few months.`
     : `Write ${count} multiple-choice quiz questions in the category "${category}", general-knowledge level, evergreen facts (not time-sensitive). Mix easy and medium difficulty.`;
   const sys = 'You write quiz questions for a party trivia game. Reply with ONLY a JSON array, no prose, no markdown fences. Each item: {"question": string, "answers": [string,string,string,string], "correctIndex": 0-3, "difficulty": 1-3, "imageQuery": string|null}. Exactly one correct answer per question, four plausible, non-overlapping answers, concise question text. "imageQuery" is the title of the Wikipedia article for the single clearest visual subject of the question (a person, place, film, animal, landmark, flag, etc.) - e.g. "Harrison Ford", "Eiffel Tower", "Bengal tiger" - exactly as it would appear as a Wikipedia page title, so a screenshot/photo of that subject makes sense next to the question. Use null when the question has no single clear visual subject (e.g. "which decade did X happen").';
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model: 'claude-sonnet-5', max_tokens: 2000, system: sys, messages: [{ role: 'user', content: prompt }] })
-  });
-  if (!res.ok) throw new Error(`Anthropic API failed for ${category}/${type}: ${res.status} ${await res.text()}`);
-  const data = await res.json();
-  const text = (data.content || []).map(b => b.text || '').join('');
-  let items; try { items = JSON.parse(text.trim().replace(/^```json\s*|```$/g, '')); } catch (e) { console.error('Could not parse model output for', category, type, '\n', text); return []; }
-  return (Array.isArray(items) ? items : []).map(q => ({
+  const items = await callModel(sys, prompt, `${category}/${type}`);
+  return items.map(q => ({
     category, question: String(q.question || '').trim(),
     answers: Array.isArray(q.answers) && q.answers.length === 4 ? q.answers.map(String) : null,
     correct_index: Number.isInteger(q.correctIndex) ? q.correctIndex : null,
@@ -103,16 +117,8 @@ async function generateVideoCandidates(category, count) {
     'Use a music video, film trailer, famous TV/movie scene, or well-known viral clip, not from the question text alone.';
   const prompt = `Write ${count} multiple-choice quiz questions in the category "${category}" that work as a "video round" - each one is answered after watching a short clip. ${guidance} Use only videos famous and well-established enough to have an official or clearly-the-real-thing YouTube upload.`;
   const sys = 'You write "video round" quiz questions for a party trivia game - the player watches a clip, then answers. Reply with ONLY a JSON array, no prose, no markdown fences. Each item: {"question": string, "answers": [string,string,string,string], "correctIndex": 0-3, "difficulty": 1-3, "videoSearch": string, "mute": boolean}. Exactly one correct answer, four plausible non-overlapping answers, concise question text. "videoSearch" is a plain search phrase a human would type into YouTube to find THIS EXACT clip (e.g. "Queen Bohemian Rhapsody official music video", "Jaws 1975 official trailer") - specific enough to find the real thing, not a generic description. "mute" is true only when the clip\'s own audio (commentary, narration, a host saying the answer) would give away or spoil the answer - false otherwise (e.g. music videos, trailers, dialogue scenes should stay unmuted).';
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model: 'claude-sonnet-5', max_tokens: 2000, system: sys, messages: [{ role: 'user', content: prompt }] })
-  });
-  if (!res.ok) throw new Error(`Anthropic API failed for ${category}/video: ${res.status} ${await res.text()}`);
-  const data = await res.json();
-  const text = (data.content || []).map(b => b.text || '').join('');
-  let items; try { items = JSON.parse(text.trim().replace(/^```json\s*|```$/g, '')); } catch (e) { console.error('Could not parse model output for', category, 'video\n', text); return []; }
-  return (Array.isArray(items) ? items : []).map(q => ({
+  const items = await callModel(sys, prompt, `${category}/video`);
+  return items.map(q => ({
     category, question: String(q.question || '').trim(),
     answers: Array.isArray(q.answers) && q.answers.length === 4 ? q.answers.map(String) : null,
     correct_index: Number.isInteger(q.correctIndex) ? q.correctIndex : null,
@@ -146,17 +152,9 @@ async function generateGeoCandidates(countries) {
   const names = countries.map(c => c.properties.name);
   const prompt = `For a geography quiz round, a map shows a pin on one country with all place names erased, and the player picks the country from 4 multiple-choice options. Write one question for EACH of these countries, in this exact order: ${names.join(', ')}. For each, provide 3 plausible WRONG answers - other real countries, ideally from the same region or continent, that someone could plausibly confuse with the correct one - plus the correct country placed at a random position among the 4 answers.`;
   const sys = 'You write "guess the country from the map" quiz questions for a party trivia game. Reply with ONLY a JSON array, no prose, no markdown fences, with exactly one item per country IN THE SAME ORDER given, each: {"country": string, "question": string, "answers": [string,string,string,string], "correctIndex": 0-3}. "country" must exactly match the country name given to you - never invent or alter it. "question" should read naturally for a "name the country pinned on a label-free map" question (vary the phrasing a little between questions). The "answers" array must include the given country\'s exact name once, at correctIndex, plus 3 other real, distinct, plausible country names.';
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model: 'claude-sonnet-5', max_tokens: 2000, system: sys, messages: [{ role: 'user', content: prompt }] })
-  });
-  if (!res.ok) throw new Error(`Anthropic API failed for geo round: ${res.status} ${await res.text()}`);
-  const data = await res.json();
-  const text = (data.content || []).map(b => b.text || '').join('');
-  let items; try { items = JSON.parse(text.trim().replace(/^```json\s*|```$/g, '')); } catch (e) { console.error('Could not parse model output for geo round\n', text); return []; }
+  const items = await callModel(sys, prompt, 'geo round');
   const byName = new Map(countries.map(c => [c.properties.name, c]));
-  return (Array.isArray(items) ? items : []).map(q => {
+  return items.map(q => {
     const country = byName.get(q.country);
     if (!country) return null; // model didn't stick to a given country name - drop rather than guess which one it meant
     const answers = Array.isArray(q.answers) && q.answers.length === 4 ? q.answers.map(String) : null;
