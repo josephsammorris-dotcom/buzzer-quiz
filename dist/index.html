@@ -840,6 +840,9 @@ async function tvStart() {
   const rng = mulberry(Date.now());
   const picked = ROUND_DEFS.filter(r => selectedRoundTypes().includes(r.type));
   const questionSets = await Promise.all(picked.map(r => r.fetch(rng)));
+  // Fire-and-forget: tell Supabase which questions this game is using so they sink to the back of the
+  // least-recently-used queue and the next game doesn't fetch the same ones again.
+  Q.markUsed(SUPA, questionSets.flat().map(q => q.id).filter(id => id != null));
   const rounds = picked.map((r, i) => ({ type: r.type, questions: questionSets[i] }));
   state = E.createGame({ players: seats.map(s => ({ name: s.name, phone: s.phone, photo: s.photo })), rounds });
   NET.started = true;

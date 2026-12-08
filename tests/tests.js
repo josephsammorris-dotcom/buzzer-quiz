@@ -110,5 +110,29 @@ function question(correct) {
   ok('round end goes to recap', state.phase === 'recap');
 }
 
-console.log(`${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+// markUsed: PATCHes the right ids, with the right method, and never calls out when there's nothing to mark
+// (regression test - this used to be defined but never actually called anywhere, so last_used_at never
+// advanced and the small video/geo pools kept re-serving the same rows every game)
+{
+  const Q = require('../src/questions.js');
+  const calls = [];
+  const realFetch = global.fetch;
+  global.fetch = async (url, opts) => { calls.push({ url, opts }); return { ok: true }; };
+  (async () => {
+    await Q.markUsed({ url: 'https://example.supabase.co', anonKey: 'anon-key' }, [3, 1, 2]);
+    ok('markUsed hits the questions endpoint with the given ids', calls.length === 1 && /id=in\.\(3,1,2\)/.test(calls[0].url));
+    ok('markUsed PATCHes', calls.length === 1 && calls[0].opts.method === 'PATCH');
+
+    calls.length = 0;
+    await Q.markUsed({ url: 'https://example.supabase.co', anonKey: 'anon-key' }, []);
+    ok('markUsed is a no-op with no ids', calls.length === 0);
+
+    calls.length = 0;
+    await Q.markUsed(null, [1]);
+    ok('markUsed is a no-op with no supabase config', calls.length === 0);
+
+    global.fetch = realFetch;
+    console.log(`${passed} passed, ${failed} failed`);
+    process.exit(failed ? 1 : 0);
+  })();
+}
