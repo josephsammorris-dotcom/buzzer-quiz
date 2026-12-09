@@ -110,12 +110,14 @@ broadcast rebroadcast footage with a permanent on-screen scoreboard and player n
 away and can't be filtered out by search — there's no reliably "clean" source to point this at instead.
 Sport stays a normal (non-video) trivia category.
 
-Each clip plays a fixed 20-second window, starting a little into the video and stopping a little before the
-end (based on the real video length from YouTube's API) rather than always from 0:00 — this skips most
-opening studio-logo/intro padding and most closing title cards, though it's a heuristic, not a guarantee,
-since the pipeline never actually watches the clip. Music video questions specifically ask for the
-*official music video* upload, never "official audio"/"lyric video"/"visualizer", since those formats
-burn the song title into the frame for the whole video and would give the answer away outright.
+Each clip plays a fixed 20-second window, based on the real video length from YouTube's API rather than
+always starting at 0:00 — this skips most opening studio-logo/intro padding and most closing title cards,
+though it's a heuristic, not a guarantee, since the pipeline never actually watches the clip. Music is
+handled a little differently: rather than a percentage-based offset (which for a long song would land well
+past its recognisable opening), it starts just a few seconds in, close to where the song itself actually
+begins. Music video questions also specifically ask for the *official music video* upload, never "official
+audio"/"lyric video"/"visualizer", since those formats burn the song title into the frame for the whole
+video and would give the answer away outright.
 
 ### Geography round
 

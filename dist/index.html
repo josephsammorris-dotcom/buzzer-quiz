@@ -590,7 +590,7 @@ function loadQuestionMap(q) {
 function renderMap(svg, features, target) {
   const [minLon, minLat, maxLon, maxLat] = target.properties.bbox;
   const w = maxLon - minLon, h = maxLat - minLat;
-  const padLon = Math.max(w * 0.6, 10), padLat = Math.max(h * 0.6, 7);
+  const padLon = Math.max(w * 1.1, 16), padLat = Math.max(h * 1.1, 11);
   const vMinLon = Math.max(-180, minLon - padLon), vMaxLon = Math.min(180, maxLon + padLon);
   const vMinLat = Math.max(-85, minLat - padLat), vMaxLat = Math.min(85, maxLat + padLat);
   const projX = lon => ((lon - vMinLon) / (vMaxLon - vMinLon)) * MAP_W;

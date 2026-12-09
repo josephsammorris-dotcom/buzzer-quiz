@@ -222,7 +222,7 @@ function parseISODuration(iso) {
 // duration, we instead aim for the middle of a "safe" window that leaves ~8% of the clip's length at the
 // start and ~12% at the end, so both the intro padding and a likely closing title card are more often
 // skipped. This is a heuristic, not a guarantee (we still can't see what's actually on screen).
-async function resolveYouTubeVideo(searchPhrase) {
+async function resolveYouTubeVideo(searchPhrase, category) {
   const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=1&videoEmbeddable=true&q=${encodeURIComponent(searchPhrase)}&key=${YOUTUBE_KEY}`;
   const searchRes = await fetchWithTimeout(searchUrl);
   if (!searchRes.ok) { console.error(`YouTube search failed for "${searchPhrase}": ${searchRes.status} ${await searchRes.text()}`); return null; }
@@ -237,12 +237,25 @@ async function resolveYouTubeVideo(searchPhrase) {
     const detailsData = await detailsRes.json();
     const duration = parseISODuration(detailsData.items && detailsData.items[0] && detailsData.items[0].contentDetails && detailsData.items[0].contentDetails.duration);
     if (duration) {
-      const CLIP_LEN = 20, START_MARGIN = 0.08, END_MARGIN = 0.12;
-      const earliestStart = Math.round(duration * START_MARGIN);
-      const latestStart = Math.floor(duration * (1 - END_MARGIN) - CLIP_LEN);
-      if (latestStart > earliestStart) startSeconds = Math.round((earliestStart + latestStart) / 2);
-      else if (latestStart > 0) startSeconds = latestStart;
-      // else: clip's too short to trim meaningfully either way, leave startSeconds at 0
+      const CLIP_LEN = 20;
+      if (category === 'Music') {
+        // Music videos need the clip to start where the SONG begins, not partway through it. The
+        // percentage-based margin below (used for everything else) scales with the video's total length,
+        // which for a 3-4 minute song lands well past the recognisable opening and into the first verse
+        // or chorus - worse for guessing, and not actually "closer to the start" in any useful sense. Most
+        // official music video uploads open with at most a couple of seconds of a title/logo card before
+        // the song itself kicks in, so a small flat offset gets much closer to the true start than a
+        // percentage ever would.
+        const MUSIC_START = 4;
+        startSeconds = duration > MUSIC_START + CLIP_LEN ? MUSIC_START : 0;
+      } else {
+        const START_MARGIN = 0.08, END_MARGIN = 0.12;
+        const earliestStart = Math.round(duration * START_MARGIN);
+        const latestStart = Math.floor(duration * (1 - END_MARGIN) - CLIP_LEN);
+        if (latestStart > earliestStart) startSeconds = Math.round((earliestStart + latestStart) / 2);
+        else if (latestStart > 0) startSeconds = latestStart;
+        // else: clip's too short to trim meaningfully either way, leave startSeconds at 0
+      }
     }
   } else {
     console.error(`YouTube duration lookup failed for ${videoId}: ${detailsRes.status}`);
@@ -288,7 +301,7 @@ async function main() {
         const fresh = candidates.filter(c => !existing.some(e => similar(e, c.question)));
         const resolved = [];
         for (const c of fresh) {
-          const resolvedVideo = await resolveYouTubeVideo(c.videoSearch);
+          const resolvedVideo = await resolveYouTubeVideo(c.videoSearch, category);
           if (!resolvedVideo) { console.log(`${category}/video: no YouTube match for "${c.videoSearch}", skipping`); continue; }
           const { videoSearch, ...row } = c;
           resolved.push(Object.assign(row, { video_id: resolvedVideo.videoId, video_start_seconds: resolvedVideo.startSeconds }));
