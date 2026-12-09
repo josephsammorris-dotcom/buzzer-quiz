@@ -132,11 +132,33 @@ async function existingQuestions(category) {
   return (await res.json()).map(r => r.question);
 }
 
+// Every video_id already in the pool, across every category - not just the one we're generating for. The
+// question-text similarity check in the per-category loops can't catch two differently-worded questions
+// that turn out to point at the exact same clip (e.g. one question asking for the film behind an iconic
+// Godfather line, another asking for the film behind its trailer, both resolving to the same YouTube
+// upload), since the two question strings don't look alike at all. Checking the resolved video_id instead
+// catches that directly, with no ambiguity.
+async function existingVideoIds() {
+  const res = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/questions?video_id=not.is.null&select=video_id`, {
+    headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + SUPABASE_KEY }
+  });
+  if (!res.ok) throw new Error(`Supabase read failed for existing video ids: ${res.status}`);
+  return new Set((await res.json()).map(r => r.video_id));
+}
+
+// Rejects model output that leaked its own reasoning/self-correction into the question text instead of
+// just the final question - seen in practice (e.g. "...or wait - pick iconic line: ..."). Defense in depth
+// alongside the system prompt instruction telling the model not to do this in the first place.
+const MALFORMED_QUESTION_RE = /\bor wait\b|\bwait[,—-]|\bactually,? (i|let|on second|scratch)|\blet me (reconsider|pick|think)|\bscratch that\b|\bon second thought\b/i;
+function looksMalformed(question) {
+  return !question || question.length > 220 || MALFORMED_QUESTION_RE.test(question);
+}
+
 async function generate(category, count, type) {
   const prompt = type === 'current'
     ? `Write ${count} multiple-choice quiz questions in the category "${category}", about genuinely recent, well-known events, releases or results (the kind a general audience would follow) rather than obscure trivia. Avoid anything likely to change or go stale within a few months.`
     : `Write ${count} multiple-choice quiz questions in the category "${category}", general-knowledge level, evergreen facts (not time-sensitive). Mix easy and medium difficulty.`;
-  const sys = 'You write quiz questions for a party trivia game. Reply with ONLY a JSON array, no prose, no markdown fences. Each item: {"question": string, "answers": [string,string,string,string], "correctIndex": 0-3, "difficulty": 1-3, "imageQuery": string|null}. Exactly one correct answer per question, four plausible, non-overlapping answers, concise question text. "imageQuery" is the title of the Wikipedia article for the single clearest visual subject of the question (a person, place, film, animal, landmark, flag, etc.) - e.g. "Harrison Ford", "Eiffel Tower", "Bengal tiger" - exactly as it would appear as a Wikipedia page title, so a screenshot/photo of that subject makes sense next to the question. Use null when the question has no single clear visual subject (e.g. "which decade did X happen").';
+  const sys = 'You write quiz questions for a party trivia game. Reply with ONLY a JSON array, no prose, no markdown fences. Each item: {"question": string, "answers": [string,string,string,string], "correctIndex": 0-3, "difficulty": 1-3, "imageQuery": string|null}. Exactly one correct answer per question, four plausible, non-overlapping answers, concise question text. "imageQuery" is the title of the Wikipedia article for the single clearest visual subject of the question (a person, place, film, animal, landmark, flag, etc.) - e.g. "Harrison Ford", "Eiffel Tower", "Bengal tiger" - exactly as it would appear as a Wikipedia page title, so a screenshot/photo of that subject makes sense next to the question. Use null when the question has no single clear visual subject (e.g. "which decade did X happen"). The "question" field must contain ONLY the final question text exactly as a player should read it on screen - never your reasoning, alternative phrasings you considered, or self-correction language like "wait", "actually", "on second thought" or "let me reconsider".';
   const items = await callModel(sys, prompt, `${category}/${type}`);
   return items.map(q => ({
     category, question: String(q.question || '').trim(),
@@ -145,7 +167,7 @@ async function generate(category, count, type) {
     difficulty: [1, 2, 3].includes(q.difficulty) ? q.difficulty : 2,
     image_query: q.imageQuery ? String(q.imageQuery).trim() : null,
     type
-  })).filter(q => q.question && q.answers && q.correct_index !== null);
+  })).filter(q => q.question && q.answers && q.correct_index !== null && !looksMalformed(q.question));
 }
 
 // Asks the model for video-question ideas (a quiz question plus a plain-English search phrase for the
@@ -155,7 +177,7 @@ async function generateVideoCandidates(category, count) {
   const guidance = VIDEO_CLIP_GUIDANCE[category] ||
     'Use a music video, film trailer, famous TV/movie scene, or well-known viral clip, not from the question text alone.';
   const prompt = `Write ${count} multiple-choice quiz questions in the category "${category}" that work as a "video round" - each one is answered after watching a short clip. ${guidance} Use only videos famous and well-established enough to have an official or clearly-the-real-thing YouTube upload.`;
-  const sys = 'You write "video round" quiz questions for a party trivia game - the player watches a clip, then answers. Reply with ONLY a JSON array, no prose, no markdown fences. Each item: {"question": string, "answers": [string,string,string,string], "correctIndex": 0-3, "difficulty": 1-3, "videoSearch": string, "mute": boolean}. Exactly one correct answer, four plausible non-overlapping answers, concise question text. "videoSearch" is a plain search phrase a human would type into YouTube to find THIS EXACT clip (e.g. "Queen Bohemian Rhapsody official music video", "Jaws 1975 official trailer") - specific enough to find the real thing, not a generic description. "mute" is true only when the clip\'s own audio (commentary, narration, a host saying the answer) would give away or spoil the answer - false otherwise (e.g. music videos, trailers, dialogue scenes should stay unmuted).';
+  const sys = 'You write "video round" quiz questions for a party trivia game - the player watches a clip, then answers. Reply with ONLY a JSON array, no prose, no markdown fences. Each item: {"question": string, "answers": [string,string,string,string], "correctIndex": 0-3, "difficulty": 1-3, "videoSearch": string, "mute": boolean}. Exactly one correct answer, four plausible non-overlapping answers, concise question text. "videoSearch" is a plain search phrase a human would type into YouTube to find THIS EXACT clip (e.g. "Queen Bohemian Rhapsody official music video", "Jaws 1975 official trailer") - specific enough to find the real thing, not a generic description. "mute" is true only when the clip\'s own audio (commentary, narration, a host saying the answer) would give away or spoil the answer - false otherwise (e.g. music videos, trailers, dialogue scenes should stay unmuted). The "question" field must contain ONLY the final question text exactly as a player should read it on screen - never your reasoning, alternative phrasings you considered, or self-correction language like "wait", "actually", "on second thought" or "let me reconsider".';
   const items = await callModel(sys, prompt, `${category}/video`);
   return items.map(q => ({
     category, question: String(q.question || '').trim(),
@@ -165,7 +187,7 @@ async function generateVideoCandidates(category, count) {
     videoSearch: q.videoSearch ? String(q.videoSearch).trim() : null,
     video_muted: q.mute === true,
     type: 'historical'
-  })).filter(q => q.question && q.answers && q.correct_index !== null && q.videoSearch);
+  })).filter(q => q.question && q.answers && q.correct_index !== null && q.videoSearch && !looksMalformed(q.question));
 }
 
 // Geography round: like the video round, the model is never trusted to invent the authoritative fact
@@ -190,7 +212,7 @@ function pickRandomCountries(dataset, count) {
 async function generateGeoCandidates(countries) {
   const names = countries.map(c => c.properties.name);
   const prompt = `For a geography quiz round, a map shows a pin on one country with all place names erased, and the player picks the country from 4 multiple-choice options. Write one question for EACH of these countries, in this exact order: ${names.join(', ')}. For each, provide 3 plausible WRONG answers - other real countries, ideally from the same region or continent, that someone could plausibly confuse with the correct one - plus the correct country placed at a random position among the 4 answers.`;
-  const sys = 'You write "guess the country from the map" quiz questions for a party trivia game. Reply with ONLY a JSON array, no prose, no markdown fences, with exactly one item per country IN THE SAME ORDER given, each: {"country": string, "question": string, "answers": [string,string,string,string], "correctIndex": 0-3}. "country" must exactly match the country name given to you - never invent or alter it. "question" should read naturally for a "name the country pinned on a label-free map" question (vary the phrasing a little between questions). The "answers" array must include the given country\'s exact name once, at correctIndex, plus 3 other real, distinct, plausible country names.';
+  const sys = 'You write "guess the country from the map" quiz questions for a party trivia game. Reply with ONLY a JSON array, no prose, no markdown fences, with exactly one item per country IN THE SAME ORDER given, each: {"country": string, "question": string, "answers": [string,string,string,string], "correctIndex": 0-3}. "country" must exactly match the country name given to you - never invent or alter it. "question" should read naturally for a "name the country pinned on a label-free map" question (vary the phrasing a little between questions). The "answers" array must include the given country\'s exact name once, at correctIndex, plus 3 other real, distinct, plausible country names. The "question" field must contain ONLY the final question text exactly as a player should read it on screen - never your reasoning, alternative phrasings you considered, or self-correction language like "wait", "actually", "on second thought" or "let me reconsider".';
   const items = await callModel(sys, prompt, 'geo round');
   const byName = new Map(countries.map(c => [c.properties.name, c]));
   return items.map(q => {
@@ -200,6 +222,7 @@ async function generateGeoCandidates(countries) {
     const correctIndex = Number.isInteger(q.correctIndex) ? q.correctIndex : null;
     // verify the "correct" answer really is the chosen country's own name, rather than trusting the index blindly
     if (!answers || correctIndex === null || answers[correctIndex] !== country.properties.name) return null;
+    if (looksMalformed(q.question)) return null;
     return {
       category: GEO_CATEGORY, question: String(q.question || 'Which country is pinned on the map?').trim(),
       answers, correct_index: correctIndex, difficulty: 2, type: 'historical',
@@ -294,6 +317,11 @@ async function main() {
   }
 
   if (YOUTUBE_KEY) {
+    // Shared across every video category (not refetched per-category) and added to as we go, so two
+    // differently-worded questions that happen to resolve to the exact same clip - the same movie's
+    // trailer asked about twice, say - get caught even when their question text looks nothing alike and
+    // even when they're resolved in the same run.
+    const seenVideoIds = await existingVideoIds();
     for (const category of VIDEO_CATEGORIES) {
       try {
         const existing = await existingQuestions(category);
@@ -303,6 +331,8 @@ async function main() {
         for (const c of fresh) {
           const resolvedVideo = await resolveYouTubeVideo(c.videoSearch, category);
           if (!resolvedVideo) { console.log(`${category}/video: no YouTube match for "${c.videoSearch}", skipping`); continue; }
+          if (seenVideoIds.has(resolvedVideo.videoId)) { console.log(`${category}/video: "${c.videoSearch}" resolved to a clip already in the pool (${resolvedVideo.videoId}), skipping`); continue; }
+          seenVideoIds.add(resolvedVideo.videoId);
           const { videoSearch, ...row } = c;
           resolved.push(Object.assign(row, { video_id: resolvedVideo.videoId, video_start_seconds: resolvedVideo.startSeconds }));
         }
