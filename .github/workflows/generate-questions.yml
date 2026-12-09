@@ -2,12 +2,17 @@ name: Generate quiz questions
 
 on:
   schedule:
-    - cron: '*/15 * * * *' # every 15 minutes, so the pool is topped up with new questions constantly
+    # Once an hour, a few minutes past rather than exactly on the hour - GitHub explicitly deprioritises
+    # scheduled runs under load, and load is highest right at the top of each hour. A */15 schedule was
+    # tried first but GitHub didn't honour it reliably (real gaps of 8-14 hours were observed in practice,
+    # rather than every 15 minutes), so this trades a slower top-up rate for a schedule GitHub is much more
+    # likely to actually run close to on time.
+    - cron: '7 * * * *'
   workflow_dispatch: {} # lets you trigger a run manually from the Actions tab
 
 concurrency:
   group: generate-questions
-  cancel-in-progress: false # queue runs rather than overlap them, since a 15-min cadence can outrun a slow run
+  cancel-in-progress: false # queue runs rather than overlap them, in case a run is ever still going when the next is due
 
 jobs:
   generate:

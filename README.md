@@ -59,7 +59,7 @@ bigger than the ~20-question starter bank.
 | `assets/world-countries.json` | Label-free world borders (Natural Earth, via `world-atlas`) with a precomputed centroid + bbox per country, used by the geography round |
 | `supabase/schema.sql` | The `questions` table (run once against the Supabase project) |
 | `scripts/generate-questions.js` | Generates new questions with Claude, skips near-duplicates, inserts into Supabase |
-| `.github/workflows/generate-questions.yml` | Runs the generator every 15 minutes (and on demand) |
+| `.github/workflows/generate-questions.yml` | Runs the generator hourly (and on demand) |
 | `build.py` | Inlines everything into `dist/index.html` |
 | `tests/tests.js` | Rules tests |
 
@@ -84,7 +84,7 @@ Or with npm: `npm run build`, `npm test`.
    can run: `ANTHROPIC_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (the service-role key, not the
    anon key — keep it out of the client code entirely).
 4. Trigger the **Generate quiz questions** workflow once manually (Actions tab → Run workflow) to seed the
-   pool before the first game night; after that it tops itself up automatically every 15 minutes, so the
+   pool before the first game night; after that it tops itself up automatically once an hour, so the
    pool keeps growing with fresh questions whether or not anyone's actively playing.
 
 Leaving `SUPA.url`/`SUPA.anonKey` blank runs the game entirely on the ~20-question local fallback bank in
