@@ -125,6 +125,11 @@
       <div class="roundPickerTitle">Rounds to play <span>(testing — leave all on for a normal game)</span></div>
       <div class="roundPickerList" id="roundPickerList"></div>
     </div>
+    <div class="roundPicker" id="speechPicker">
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;justify-content:center">
+        <input type="checkbox" id="speechToggle"><span>Read questions aloud (this screen's voice only)</span>
+      </label>
+    </div>
     <button id="startBtn" disabled>Start game</button>
   </div>
 
@@ -561,6 +566,25 @@ function stopQuestionVideo() {
   $('qVideoWrap').classList.add('hidden'); $('qVideoFrame').src = '';
 }
 
+// Reads the question text aloud on the TV/host screen only, via the browser's built-in speech synthesis
+// (free, no API/secrets, works for every question already in the pool since it just reads whatever text is
+// already on screen). Same mediaKey dedup pattern as the loaders above, so the 300ms render tick doesn't
+// re-queue the same question over and over - this fires once, right when a question first appears.
+let lastQSpeechKey = null;
+function loadQuestionSpeech(q) {
+  const key = mediaKey(q);
+  if (key === lastQSpeechKey) return;
+  lastQSpeechKey = key;
+  if (!q || !speechOn() || !window.speechSynthesis) return;
+  speechSynthesis.cancel(); // in case the previous question was still being read when this one appeared
+  speechSynthesis.speak(new SpeechSynthesisUtterance(q.question));
+}
+function stopQuestionSpeech() {
+  if (lastQSpeechKey === null) return; // nothing queued, nothing to stop
+  lastQSpeechKey = null;
+  if (window.speechSynthesis) speechSynthesis.cancel();
+}
+
 // geography round: a label-free map, shown on the TV only (same NET.mode === 'host' guard as the image
 // and video loaders above) — phones just see the question/answers like any other round. The borders
 // dataset (assets/world-countries.json, built from Natural Earth via world-atlas) ships with every
@@ -824,6 +848,16 @@ function selectedRoundTypes() {
   const picked = [...$('roundPickerList').querySelectorAll('input:checked')].map(cb => cb.dataset.type);
   return picked.length ? picked : ROUND_DEFS.map(r => r.type); // nothing ticked -> fall back to everything rather than an empty game
 }
+// Read-questions-aloud toggle: on by default, remembered per-device via localStorage (same pattern as the
+// round picker above). This only ever runs on the TV/host screen (see the NET.mode === 'host' guard around
+// loadQuestionSpeech below) - a phone speaking the question too would be redundant and, with several
+// phones in the same room, a mess of overlapping voices.
+const SPEECH_KEY = 'quizSpeechOn';
+function speechOn() { return lsGet(SPEECH_KEY) !== '0'; }
+function renderSpeechToggle() {
+  $('speechToggle').checked = speechOn();
+  $('speechToggle').onchange = () => lsSet(SPEECH_KEY, $('speechToggle').checked ? '1' : '0');
+}
 function renderTvLobby() {
   $('lobbyCode').textContent = NET.code;
   $('lobbyUrl').textContent = (location.origin + location.pathname + '?join=' + NET.code).replace(/^https?:\/\//, '');
@@ -914,7 +948,7 @@ function renderGame() {
   $('recapCard').classList.toggle('hidden', state.phase !== 'recap');
   $('finishedCard').classList.toggle('hidden', state.phase !== 'finished');
   if (state.phase === 'question' || state.phase === 'reveal') renderQuestion();
-  else if (NET.mode === 'host') stopQuestionVideo();
+  else if (NET.mode === 'host') { stopQuestionVideo(); stopQuestionSpeech(); }
   if (state.phase === 'recap') $('recapList').innerHTML = E.byScore(state).map(p => `<div>${esc(p.name)} — ${p.score}</div>`).join('');
   if (state.phase === 'finished') $('finishedList').innerHTML = E.byScore(state).map((p, i) => `<div>${i + 1}. ${esc(p.name)} — ${p.score}</div>`).join('');
 }
@@ -951,7 +985,7 @@ function renderQuestion() {
   const pct = Math.max(0, Math.min(100, (dur / total) * 100));
   $('qDial').style.setProperty('--pct', pct);
   $('qDialNum').textContent = revealing ? '' : Math.ceil(dur / 1000);
-  if (NET.mode === 'host') { loadQuestionImage(q); loadQuestionVideo(q); loadQuestionMap(q); }
+  if (NET.mode === 'host') { loadQuestionImage(q); loadQuestionVideo(q); loadQuestionMap(q); loadQuestionSpeech(q); }
 }
 $('stakeSlider').oninput = () => { $('stakeVal').textContent = $('stakeSlider').value; };
 
@@ -968,7 +1002,7 @@ function showScreen(name) {
 // ---------------------------------------------------------------- start-up
 if (NET.mode === 'host') {
   NET.id = 'tv'; NET.code = lsGet('quizRoom') || newCode(); lsSet('quizRoom', NET.code);
-  showScreen('tvLobby'); initStage(); netConnect(); renderRoundPicker();
+  showScreen('tvLobby'); initStage(); netConnect(); renderRoundPicker(); renderSpeechToggle();
   loadQR().then(q => { if (!q) return; const qr = q(0, 'M'); qr.addData(location.origin + location.pathname + '?join=' + NET.code); qr.make(); $('lobbyQR').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 1, scalable: true }); });
   $('startBtn').onclick = tvStart;
 } else if (NET.mode === 'player') {
