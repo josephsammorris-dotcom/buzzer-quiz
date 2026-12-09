@@ -26,8 +26,11 @@ const CATEGORIES = ['General Knowledge', 'Sport', 'Music', 'Film & TV', 'History
 const PER_CATEGORY = Number(process.env.QUESTIONS_PER_CATEGORY || 6);
 const MIX_CURRENT = 0.3; // roughly this fraction of each batch asks for recent/current-affairs questions
 
-// Video questions only make sense for categories with well-known, findable clips.
-const VIDEO_CATEGORIES = ['Music', 'Film & TV', 'Showbiz & Celebrity', 'Sport'];
+// Video questions only make sense for categories with well-known, findable clips. Sport is deliberately
+// excluded: almost all findable goal/highlight footage is sourced from broadcast rebroadcasts with a
+// permanent on-screen scoreboard and player name graphic, which gives the answer away and can't be
+// filtered out by a text search — there's no reliable "clean" source to point this at instead.
+const VIDEO_CATEGORIES = ['Music', 'Film & TV', 'Showbiz & Celebrity'];
 const PER_VIDEO_CATEGORY = Number(process.env.QUESTIONS_PER_VIDEO_CATEGORY || 3);
 
 // Per-category guidance for what kind of clip to ask for, so the video round covers more than just songs
@@ -35,9 +38,9 @@ const PER_VIDEO_CATEGORY = Number(process.env.QUESTIONS_PER_VIDEO_CATEGORY || 3)
 // description below. "mute" tells the client to strip audio from the embed (no commentary) so the clip
 // itself, not a commentator naming it, gives away the answer.
 const VIDEO_CLIP_GUIDANCE = {
+  'Music': 'The clip must be an official narrative/performance music video. The "videoSearch" phrase must specifically ask for the "official music video" — never "official audio", "lyric video", or "visualizer", since those upload formats display the song title as on-screen text for the entire video and would give the answer away instantly.',
   'Film & TV': 'Mix these clip types across the batch: (a) official film trailers; (b) a single iconic scene or line of dialogue, phrased as "Which film is this line/scene from?"; (c) a TV show\'s official opening title sequence, phrased as "Which TV show is this the intro to?". Use only clips well-known and findable enough to have a genuine YouTube upload (an official channel, or a licensed clip channel like Movieclips).',
-  'Showbiz & Celebrity': 'Mix these clip types across the batch: (a) well-known viral internet video moments, with the question asking "What year did this go viral?" or "What year was this filmed?" rather than naming the clip; (b) memorable TV game-show moments, phrased as "Which game show is this from?".',
-  'Sport': 'Famous sporting goals, plays or moments (football goals, slam dunks, track records, etc.), phrased as "Which player scored/did this?" or "Who is this?". These almost always have commentary over the top that would give away the answer, so set "mute": true for every question in this category.'
+  'Showbiz & Celebrity': 'Mix these clip types across the batch: (a) well-known viral internet video moments, with the question asking "What year did this go viral?" or "What year was this filmed?" rather than naming the clip; (b) memorable TV game-show moments, phrased as "Which game show is this from?".'
 };
 
 // Geography (map) round. Stored under the same 'Geography' category as regular trivia, distinguished by
@@ -160,7 +163,7 @@ async function generateVideoCandidates(category, count) {
     correct_index: Number.isInteger(q.correctIndex) ? q.correctIndex : null,
     difficulty: [1, 2, 3].includes(q.difficulty) ? q.difficulty : 2,
     videoSearch: q.videoSearch ? String(q.videoSearch).trim() : null,
-    video_muted: q.mute === true || category === 'Sport',
+    video_muted: q.mute === true,
     type: 'historical'
   })).filter(q => q.question && q.answers && q.correct_index !== null && q.videoSearch);
 }
@@ -205,13 +208,46 @@ async function generateGeoCandidates(countries) {
   }).filter(Boolean);
 }
 
-async function resolveYouTubeId(searchPhrase) {
-  const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=1&videoEmbeddable=true&q=${encodeURIComponent(searchPhrase)}&key=${YOUTUBE_KEY}`;
-  const res = await fetchWithTimeout(url);
-  if (!res.ok) { console.error(`YouTube search failed for "${searchPhrase}": ${res.status} ${await res.text()}`); return null; }
-  const data = await res.json();
-  const id = data.items && data.items[0] && data.items[0].id && data.items[0].id.videoId;
-  return id || null;
+// Parses a YouTube "contentDetails.duration" value (ISO 8601, e.g. "PT3M33S") into whole seconds.
+function parseISODuration(iso) {
+  const m = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(iso || '');
+  if (!m) return null;
+  return Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0);
+}
+
+// Resolves a search phrase to a real, embeddable video, and picks where in it to start playback. The
+// client always plays a fixed 20-second window (start -> start+20, see game.template.html), so starting at
+// 0 every time meant that window was always the clip's opening seconds — exactly where studio logos,
+// countdown intros and (for trailers) the big closing title card tend to sit. Using the video's real
+// duration, we instead aim for the middle of a "safe" window that leaves ~8% of the clip's length at the
+// start and ~12% at the end, so both the intro padding and a likely closing title card are more often
+// skipped. This is a heuristic, not a guarantee (we still can't see what's actually on screen).
+async function resolveYouTubeVideo(searchPhrase) {
+  const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=1&videoEmbeddable=true&q=${encodeURIComponent(searchPhrase)}&key=${YOUTUBE_KEY}`;
+  const searchRes = await fetchWithTimeout(searchUrl);
+  if (!searchRes.ok) { console.error(`YouTube search failed for "${searchPhrase}": ${searchRes.status} ${await searchRes.text()}`); return null; }
+  const searchData = await searchRes.json();
+  const videoId = searchData.items && searchData.items[0] && searchData.items[0].id && searchData.items[0].id.videoId;
+  if (!videoId) return null;
+
+  let startSeconds = 0;
+  const detailsUrl = `https://www.googleapis.com/youtube/v3/videos?part=contentDetails&id=${videoId}&key=${YOUTUBE_KEY}`;
+  const detailsRes = await fetchWithTimeout(detailsUrl);
+  if (detailsRes.ok) {
+    const detailsData = await detailsRes.json();
+    const duration = parseISODuration(detailsData.items && detailsData.items[0] && detailsData.items[0].contentDetails && detailsData.items[0].contentDetails.duration);
+    if (duration) {
+      const CLIP_LEN = 20, START_MARGIN = 0.08, END_MARGIN = 0.12;
+      const earliestStart = Math.round(duration * START_MARGIN);
+      const latestStart = Math.floor(duration * (1 - END_MARGIN) - CLIP_LEN);
+      if (latestStart > earliestStart) startSeconds = Math.round((earliestStart + latestStart) / 2);
+      else if (latestStart > 0) startSeconds = latestStart;
+      // else: clip's too short to trim meaningfully either way, leave startSeconds at 0
+    }
+  } else {
+    console.error(`YouTube duration lookup failed for ${videoId}: ${detailsRes.status}`);
+  }
+  return { videoId, startSeconds };
 }
 
 async function insert(rows) {
@@ -252,10 +288,10 @@ async function main() {
         const fresh = candidates.filter(c => !existing.some(e => similar(e, c.question)));
         const resolved = [];
         for (const c of fresh) {
-          const videoId = await resolveYouTubeId(c.videoSearch);
-          if (!videoId) { console.log(`${category}/video: no YouTube match for "${c.videoSearch}", skipping`); continue; }
+          const resolvedVideo = await resolveYouTubeVideo(c.videoSearch);
+          if (!resolvedVideo) { console.log(`${category}/video: no YouTube match for "${c.videoSearch}", skipping`); continue; }
           const { videoSearch, ...row } = c;
-          resolved.push(Object.assign(row, { video_id: videoId, video_start_seconds: 0 }));
+          resolved.push(Object.assign(row, { video_id: resolvedVideo.videoId, video_start_seconds: resolvedVideo.startSeconds }));
         }
         await insert(resolved);
         console.log(`${category}/video: generated ${candidates.length}, resolved+inserted ${resolved.length}`);

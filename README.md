@@ -102,11 +102,20 @@ The model can't reliably invent a real YouTube video ID, so it only proposes a s
 clip; the script resolves that to a real, embeddable video via the YouTube Data API and only stores the row
 if a match was found.
 
-Clips cover more than just songs — depending on category: music videos; film trailers; an iconic single
-scene or line ("which film is this from?"); a TV show's opening title sequence ("which show is this the
-intro to?"); viral internet moments ("what year did this happen?"); game-show moments ("which show is
-this?"); and famous sporting goals/plays ("who did this?"). Sport clips are always muted (`video_muted` in
-Supabase / `videoMuted` in the local fallback bank) since commentary would usually give the answer away.
+Clips cover more than just songs — depending on category: official music videos; film trailers; an iconic
+single scene or line ("which film is this from?"); a TV show's opening title sequence ("which show is this
+the intro to?"); viral internet moments ("what year did this happen?"); and game-show moments ("which show
+is this?"). There's deliberately no Sport video round: almost all findable goal/highlight footage is
+broadcast rebroadcast footage with a permanent on-screen scoreboard and player name, which gives the answer
+away and can't be filtered out by search — there's no reliably "clean" source to point this at instead.
+Sport stays a normal (non-video) trivia category.
+
+Each clip plays a fixed 20-second window, starting a little into the video and stopping a little before the
+end (based on the real video length from YouTube's API) rather than always from 0:00 — this skips most
+opening studio-logo/intro padding and most closing title cards, though it's a heuristic, not a guarantee,
+since the pipeline never actually watches the clip. Music video questions specifically ask for the
+*official music video* upload, never "official audio"/"lyric video"/"visualizer", since those formats
+burn the song title into the frame for the whole video and would give the answer away outright.
 
 ### Geography round
 
