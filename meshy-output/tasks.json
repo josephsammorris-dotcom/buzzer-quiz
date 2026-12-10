@@ -3,7 +3,10 @@
     "prompt": "A charismatic male TV game show host character, full body, standing confidently, stylized video-game toon-shaded proportions, slicked-back dark hair, big warm smile, wearing a sharp glossy magenta and gold tailored suit jacket with a bow tie, vibrant flashy quiz-show style, clean stylized low-poly-friendly 3D character model, isolated on plain background",
     "previewTaskId": "01a26250-c254-754f-8125-1c6b283f37af",
     "refineTaskId": "01a26259-c5a2-7515-8dda-87f5001f7570",
-    "rigTaskId": "01a2625d-0b00-7411-9b3d-964636306101"
+    "rigTaskId": "01a2625d-0b00-7411-9b3d-964636306101",
+    "animationTaskIds": {
+      "idle": "01a2625d-aa47-7042-9fd3-f2caa78c64de"
+    }
   },
   "audience-1": {
     "prompt": "A single excited audience member, mid-30s woman, standing, clapping hands, casual trendy going-out outfit, warm friendly expression, stylized video-game toon-shaded 3D character, simple clean low-poly-friendly style, isolated on plain background",
