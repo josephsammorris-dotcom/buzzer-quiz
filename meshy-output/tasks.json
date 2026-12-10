@@ -15,7 +15,8 @@
   },
   "audience-2": {
     "prompt": "A single enthusiastic audience member, young man, standing, cheering with one arm raised, casual hoodie and jeans, big grin, stylized video-game toon-shaded 3D character, simple clean low-poly-friendly style, isolated on plain background",
-    "previewTaskId": "01a26252-66cd-723f-a1f8-4d4c17e664ee"
+    "previewTaskId": "01a26252-66cd-723f-a1f8-4d4c17e664ee",
+    "refineTaskId": "01a2625f-116a-7703-bb41-6c7352f6965e"
   },
   "audience-3": {
     "prompt": "A single audience member, older man, standing, arms crossed casually smiling, smart-casual shirt, stylized video-game toon-shaded 3D character, simple clean low-poly-friendly style, isolated on plain background",
