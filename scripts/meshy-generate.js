@@ -76,9 +76,12 @@ async function doPreview(name, rawPrompt) {
     body: JSON.stringify({ mode: 'preview', prompt, ai_model: 'meshy-6-lite', should_remesh: true, ...(poseMode ? { pose_mode: poseMode } : {}) }),
   });
   const task = await pollTask(created.result, `[${name}] preview`);
+  const glbUrl = task.model_urls?.glb || task.output?.model_urls?.glb;
+  const thumbUrl = task.thumbnail_url || task.output?.thumbnail_url;
+  if (!glbUrl || !thumbUrl) { console.log('unexpected task shape:', JSON.stringify(task, null, 2)); throw new Error('could not find glb/thumbnail URL in the completed task'); }
   const dir = path.join(OUT_DIR, name);
-  await download(task.model_urls.glb, path.join(dir, 'preview.glb'));
-  await download(task.thumbnail_url, path.join(dir, 'preview.png'));
+  await download(glbUrl, path.join(dir, 'preview.glb'));
+  await download(thumbUrl, path.join(dir, 'preview.png'));
   const tasks = loadTasks();
   tasks[name] = { ...(tasks[name] || {}), prompt, previewTaskId: created.result };
   saveTasks(tasks);
@@ -95,9 +98,12 @@ async function doRefine(name) {
     body: JSON.stringify({ mode: 'refine', preview_task_id: entry.previewTaskId }),
   });
   const task = await pollTask(created.result, `[${name}] refine`);
+  const glbUrl = task.model_urls?.glb || task.output?.model_urls?.glb;
+  const thumbUrl = task.thumbnail_url || task.output?.thumbnail_url;
+  if (!glbUrl || !thumbUrl) { console.log('unexpected task shape:', JSON.stringify(task, null, 2)); throw new Error('could not find glb/thumbnail URL in the completed task'); }
   const dir = path.join(OUT_DIR, name);
-  await download(task.model_urls.glb, path.join(dir, 'refined.glb'));
-  await download(task.thumbnail_url, path.join(dir, 'refined.png'));
+  await download(glbUrl, path.join(dir, 'refined.glb'));
+  await download(thumbUrl, path.join(dir, 'refined.png'));
   entry.refineTaskId = created.result;
   tasks[name] = entry;
   saveTasks(tasks);
@@ -115,8 +121,10 @@ async function doRig(name) {
     body: JSON.stringify({ input_task_id: sourceTaskId, animation_type: 'biped', height_meters: 1.7 }),
   });
   const task = await pollTask(created.result, `[${name}] rig`, '/v1/rigging');
+  const glbUrl = task.result?.rigged_character_glb_url;
+  if (!glbUrl) { console.log('unexpected task shape:', JSON.stringify(task, null, 2)); throw new Error('could not find rigged glb URL in the completed task'); }
   const dir = path.join(OUT_DIR, name);
-  await download(task.result.rigged_character_glb_url, path.join(dir, 'rigged.glb'));
+  await download(glbUrl, path.join(dir, 'rigged.glb'));
   entry.rigTaskId = created.result;
   tasks[name] = entry;
   saveTasks(tasks);
@@ -145,9 +153,11 @@ async function doAnimate(name, animationSearch) {
     body: JSON.stringify({ rig_task_id: entry.rigTaskId, action_id: actionId }),
   });
   const task = await pollTask(created.result, `[${name}] animate:${animationSearch}`, '/v1/animations');
+  const glbUrl = task.result?.animation_glb_url;
+  if (!glbUrl) { console.log('unexpected task shape:', JSON.stringify(task, null, 2)); throw new Error('could not find animation glb URL in the completed task'); }
   const dir = path.join(OUT_DIR, name, 'animations');
   const safeName = animationSearch.replace(/[^a-z0-9-]+/gi, '-').toLowerCase();
-  await download(task.result.animation_glb_url, path.join(dir, `${safeName}.glb`));
+  await download(glbUrl, path.join(dir, `${safeName}.glb`));
   entry.animationTaskIds = { ...(entry.animationTaskIds || {}), [safeName]: created.result };
   tasks[name] = entry;
   saveTasks(tasks);
