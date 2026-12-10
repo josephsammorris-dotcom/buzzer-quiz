@@ -134,6 +134,30 @@ already-chosen country. `QUESTIONS_PER_GEO` (repo variable, default 5) controls 
 questions get generated per run. The round still plays without any Supabase setup, using the 8 fixed
 fallback countries in `src/questions.js`.
 
+## 3D assets (Meshy AI)
+
+The host character and stage props are 3D models (`assets/*.glb`) rendered in the three.js scene. New
+models are generated with [Meshy AI](https://www.meshy.ai/)'s API, driven by `scripts/meshy-generate.js`
+via the **"Generate 3D assets (Meshy AI)"** workflow (Actions tab → Run workflow, manual only — these are
+one-off art jobs, not a recurring top-up).
+
+Needs one repository secret: `MESHY_API_KEY` (from your Meshy account's API settings).
+
+The pipeline has four stages, each a separate workflow run against a shared `name` (e.g. `host`,
+`audience-1`) so later stages can find earlier ones via `meshy-output/tasks.json`:
+
+1. **preview** — cheap untextured Text-to-3D draft from a prompt; downloads a thumbnail to
+   `meshy-output/<name>/preview.png` to review before spending credits further.
+2. **refine** — generates the final textured mesh from an approved preview.
+3. **rig** — adds a skeleton so the model can be animated (biped only, for characters).
+4. **animate** — applies a stock animation from Meshy's library (searched by keyword, e.g. "idle") to the
+   rigged model.
+
+Thumbnails and the task registry are committed back to the repo by the workflow; the (multi-MB) `.glb`
+files at each stage are attached to that workflow run as a downloadable build artifact instead, to avoid
+bloating repo history. Once a result is approved, its `.glb` is pulled out of the workflow artifact and
+copied into `assets/` for the game to actually use.
+
 ## Hosting
 
 `wrangler.jsonc` configures Cloudflare Workers to serve `dist/` as a static site, plus the Durable Object

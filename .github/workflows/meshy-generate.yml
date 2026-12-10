@@ -1,0 +1,56 @@
+name: Generate 3D assets (Meshy AI)
+
+# Manual only - these are one-off art generation jobs (host/audience models), not a recurring top-up.
+# Run from the Actions tab: pick an action, give it a name (e.g. "host", "audience-1"), and for "preview"
+# a text prompt, or for "animate" an animation search term (e.g. "idle standing").
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'preview | refine | rig | animate'
+        required: true
+        type: choice
+        options: [preview, refine, rig, animate]
+      name:
+        description: 'Asset name, e.g. host, audience-1'
+        required: true
+        type: string
+      extra:
+        description: 'For "preview": the text prompt. For "animate": the animation search term. Unused otherwise.'
+        required: false
+        type: string
+
+concurrency:
+  group: meshy-generate
+  cancel-in-progress: false
+
+permissions:
+  contents: write # the job commits the generated preview/thumbnail/glb files back to the repo
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node scripts/meshy-generate.js "${{ inputs.action }}" "${{ inputs.name }}" ${{ inputs.extra && format('"{0}"', inputs.extra) || '' }}
+        env:
+          MESHY_API_KEY: ${{ secrets.MESHY_API_KEY }}
+      - name: Commit thumbnails + task registry
+        # Only the small PNGs and tasks.json go into git - the .glb files are multi-MB and would bloat
+        # history fast across several preview/refine/rig/animate iterations, so those go up as a build
+        # artifact instead (downloadable from this run's summary page, or via `gh run download`).
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add meshy-output/tasks.json meshy-output/*/*.png 2>/dev/null || true
+          git diff --cached --quiet || git commit -m "Meshy ${{ inputs.action }}: ${{ inputs.name }}"
+          git push
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meshy-output-${{ inputs.name }}-${{ inputs.action }}
+          path: meshy-output/
+          retention-days: 14
