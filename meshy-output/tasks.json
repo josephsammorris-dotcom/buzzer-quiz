@@ -20,6 +20,7 @@
   },
   "audience-3": {
     "prompt": "A single audience member, older man, standing, arms crossed casually smiling, smart-casual shirt, stylized video-game toon-shaded 3D character, simple clean low-poly-friendly style, isolated on plain background",
-    "previewTaskId": "01a26253-1567-77e4-b8e0-7a1028d549ee"
+    "previewTaskId": "01a26253-1567-77e4-b8e0-7a1028d549ee",
+    "refineTaskId": "01a2625f-d2cd-73d6-9488-d3d4052bc536"
   }
 }
