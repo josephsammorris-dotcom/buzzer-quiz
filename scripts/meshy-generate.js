@@ -64,11 +64,16 @@ async function download(url, destPath) {
   fs.writeFileSync(destPath, Buffer.from(await res.arrayBuffer()));
 }
 
-async function doPreview(name, prompt) {
-  console.log(`[${name}] creating preview task: "${prompt}"`);
+async function doPreview(name, rawPrompt) {
+  // An optional leading "pose:t-pose " or "pose:a-pose " prefix picks the generated pose - worth setting
+  // for anything headed for rigging later (characters), left out (natural pose) for background/static use.
+  let prompt = rawPrompt, poseMode = '';
+  const poseMatch = rawPrompt.match(/^pose:(t-pose|a-pose)\s+/i);
+  if (poseMatch) { poseMode = poseMatch[1].toLowerCase(); prompt = rawPrompt.slice(poseMatch[0].length); }
+  console.log(`[${name}] creating preview task${poseMode ? ` (${poseMode})` : ''}: "${prompt}"`);
   const created = await meshyFetch('/v2/text-to-3d', {
     method: 'POST',
-    body: JSON.stringify({ mode: 'preview', prompt, ai_model: 'meshy-6-lite', should_remesh: true }),
+    body: JSON.stringify({ mode: 'preview', prompt, ai_model: 'meshy-6-lite', should_remesh: true, ...(poseMode ? { pose_mode: poseMode } : {}) }),
   });
   const task = await pollTask(created.result, `[${name}] preview`);
   const dir = path.join(OUT_DIR, name);
