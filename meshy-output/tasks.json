@@ -6,5 +6,9 @@
   "audience-1": {
     "prompt": "A single excited audience member, mid-30s woman, standing, clapping hands, casual trendy going-out outfit, warm friendly expression, stylized video-game toon-shaded 3D character, simple clean low-poly-friendly style, isolated on plain background",
     "previewTaskId": "01a26251-9f05-761b-8caa-ca0c1b07fe05"
+  },
+  "audience-2": {
+    "prompt": "A single enthusiastic audience member, young man, standing, cheering with one arm raised, casual hoodie and jeans, big grin, stylized video-game toon-shaded 3D character, simple clean low-poly-friendly style, isolated on plain background",
+    "previewTaskId": "01a26252-66cd-723f-a1f8-4d4c17e664ee"
   }
 }
