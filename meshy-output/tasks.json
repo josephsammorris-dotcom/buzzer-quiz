@@ -6,7 +6,8 @@
     "rigTaskId": "01a2625d-0b00-7411-9b3d-964636306101",
     "animationTaskIds": {
       "idle": "01a2625d-aa47-7042-9fd3-f2caa78c64de",
-      "Walking": "01a2627c-aef0-717a-96bb-6d5bd517aa8d"
+      "Walking": "01a2627c-aef0-717a-96bb-6d5bd517aa8d",
+      "Big_Wave_Hello": "01a2627d-2bb8-71ee-a433-80fb44081044"
     }
   },
   "audience-1": {
