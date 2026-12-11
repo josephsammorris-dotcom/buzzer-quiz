@@ -1288,6 +1288,7 @@ function initStage() {
     const walkOn = () => {
       if (!HOST.openingActive || walked) return; walked = true;
       startFlash(); startConfetti(); // in case the walk-on timer fires before the earlier cues did
+      if (HOST.obj) HOST.obj.visible = true; // he was hidden offstage until exactly this cue - see host loading above
       HOST.partying = true;
       hostWalkTo(0, HOST_POS[2], () => { HOST.lightPhase = 'full'; HOST.faceYaw = LOOK_ROOM_YAW; hostDanceLoop(); });
     };
@@ -1325,6 +1326,12 @@ function initStage() {
     const host = base.scene;
     host.position.set(...HOST_OFFSTAGE);
     host.scale.setScalar(1.6);
+    // HOST_OFFSTAGE (x=-9) is meant to be out of frame while he waits for his walk-on cue, but it
+    // actually sits just inside the camera's view at this FOV/distance, so he was visible standing
+    // there (idling, half cut off at the left edge) well before startOpeningSequence's walkOn() fires.
+    // Hide him outright until that cue, rather than trying to find an x position that's reliably
+    // off-camera across every aspect ratio - walkOn() below flips this back on right as he starts in.
+    host.visible = false;
     // model's rest pose already faces +Z, which is toward the camera at this stage position
     scene.add(host);
     HOST.obj = host;
