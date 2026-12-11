@@ -965,7 +965,7 @@ function addAudience(scene) {
         const obj = variant.scene.clone(true);
         const scale = (1.7 * s) / variant.height;
         obj.scale.setScalar(scale);
-        obj.rotation.y = Math.PI + (Math.random() - 0.5) * 0.7; // facing roughly toward the stage, with variety
+        obj.rotation.y = (Math.random() - 0.5) * 0.7; // facing roughly toward the stage, with variety
         // dimmed and slightly cool-tinted toward the back rows so the crowd reads as sitting in the
         // house lights rather than under the same hot stage light as the host; each mesh's material
         // is cloned first so dimming one seat doesn't affect every other clone sharing that model
@@ -1146,18 +1146,20 @@ function initStage() {
   // drift would carry him clean out of frame during playback. Strip the X/Z
   // translation from the Hips track (keep Y so vertical motion like jumps/falls
   // still reads, and keep all rotations) so every clip plays in place.
-  // Note: GLTFLoader sanitizes node names when building track targets, so the
-  // Hips bone's track name comes through as "mixamorigHips.position" / ".quaternion"
-  // - WITHOUT the colon the raw glTF node name has ("mixamorig:Hips"). A colon-based
-  // match here silently matches nothing and makes this whole function a no-op.
+  // Note: GLTFLoader sanitizes node names when building track targets, so a bone's track name
+  // comes through as e.g. "mixamorigHips.position" or just "Hips.position" - WITHOUT any colon the
+  // raw glTF node name might have ("mixamorig:Hips"). Match loosely (any root-bone track name
+  // ending in "hips", case-insensitive) so this keeps working across different rigs/pipelines
+  // rather than being hardcoded to one specific model's bone-naming convention.
   // the Walking clip's own Hips track is the ground truth for how far this character travels per
   // footstep cycle at its authored pace; measured() below reads that off BEFORE the track gets
   // zeroed, so the manual position tween in hostWalkTo can move him at the exact speed his legs are
   // already animating for, instead of a guessed number that drifts in or out of sync with his stride
+  function isHipsTrack(trackName) { return /hips$/i.test(trackName.split('.')[0]); }
   function stripRootDrift(clip, modelScale = 1) {
     for (const track of clip.tracks) {
       if (!track.name.endsWith('.position')) continue;
-      if (!track.name.startsWith('mixamorigHips')) continue;
+      if (!isHipsTrack(track.name)) continue;
       const vals = track.values;
       const x0 = vals[0], z0 = vals[2];
       if (clip.name === 'Walking' && vals.length >= 6) {
@@ -1170,19 +1172,24 @@ function initStage() {
     return clip;
   }
   // Idle (the lobby/rest loop) also carries a large authored yaw sway on the Hips
-  // bone - up to ~80 degrees off-center over its 4s loop - which was meant to read
+  // bone - up to ~80 degrees off-center over its loop - which was meant to read
   // as "looking around" but, with him parked close to camera as the permanent host,
   // instead turns him mostly back-to-camera for part of every cycle. Clamp how far
   // each frame's rotation is allowed to drift from a known "facing the room" pose
-  // (not the clip's own opening frame - Idle's own frame 0 is itself ~43 degrees
-  // turned, so clamping relative to it still let him swing to ~68 degrees off)
-  // so he keeps a natural sway without ever turning away from the room.
-  const FRONT_Q = new THREE.Quaternion(-0.0674, -0.0157, 0.0086, 0.9976).normalize();
+  // (not the clip's own opening frame - frame 0 is itself tens of degrees turned on
+  // every rig tried so far, so clamping relative to it still lets him swing most of
+  // the way round) so he keeps a natural sway without ever turning away from the room.
+  //
+  // FRONT_Q is specific to the current host.glb's Idle clip (sampled by rendering the clip at
+  // several points and reading the Hips bone's actual quaternion at the frame that visibly faces
+  // the room - see meshy-output/ and the chat history for how this one was derived). Swapping in a
+  // different host model later means re-deriving this the same way, not reusing this value.
+  const FRONT_Q = new THREE.Quaternion(-0.0609989750904301, 0.1021508974087919, 0.0182141055240456, 0.9927298573340904).normalize();
   function clampRootYaw(clip, maxDeg = 15) {
     const maxRad = THREE.MathUtils.degToRad(maxDeg);
     for (const track of clip.tracks) {
       if (!track.name.endsWith('.quaternion')) continue;
-      if (!track.name.startsWith('mixamorigHips')) continue;
+      if (!isHipsTrack(track.name)) continue;
       const vals = track.values;
       const q = new THREE.Quaternion(), qc = new THREE.Quaternion();
       for (let i = 0; i < vals.length; i += 4) {
@@ -1262,12 +1269,13 @@ function initStage() {
     const mixer = new THREE.AnimationMixer(host);
     HOST.mixer = mixer;
     // Meshy's exported clip names look like "Armature|Idle|baselayer" rather than a bare "Idle" -
-    // pull out the middle segment (the actual action name) so hostPlay('Idle'), hostPlay('Walking')
-    // etc keep working unchanged regardless of which rig/animation pipeline produced the asset.
+    // pull out the middle segment (the actual action name) and rename the clip itself to it, so
+    // hostPlay('Idle'), hostPlay('Walking') etc keep working unchanged, and so stripRootDrift's own
+    // clip.name check below keeps matching too, regardless of which pipeline produced the asset.
     for (const clip of gltf.animations) {
       const parts = clip.name.split('|');
-      const name = parts.length >= 2 ? parts[1] : clip.name;
-      HOST.actions[name] = mixer.clipAction(clampRootYaw(stripRootDrift(clip, host.scale.x)));
+      if (parts.length >= 2) clip.name = parts[1];
+      HOST.actions[clip.name] = mixer.clipAction(clampRootYaw(stripRootDrift(clip, host.scale.x)));
     }
     HOST.ready = true;
     hostPlay('Idle', { loop: true, fadeMs: 0 });
