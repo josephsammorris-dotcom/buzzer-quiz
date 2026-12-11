@@ -31,5 +31,9 @@
   "studio-camera": {
     "prompt": "a stylized cartoon television studio broadcast camera mounted on a wheeled pedestal tripod, bold saturated colors, rounded friendly shapes, big lens and viewfinder, glossy game-show aesthetic, white background",
     "previewTaskId": "01a262b3-f192-7303-9990-c2204a4d50ba"
+  },
+  "lighting-truss": {
+    "prompt": "a stylized cartoon overhead stage lighting truss bar, a straight aluminum beam with five round spotlight can fixtures clamped along its length, bold saturated colors, glossy game-show aesthetic, white background",
+    "previewTaskId": "01a262b4-f89d-718c-97c4-4e042e8bd05f"
   }
 }
