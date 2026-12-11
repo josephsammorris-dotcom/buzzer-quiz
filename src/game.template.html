@@ -912,6 +912,49 @@ function addHostPodium(scene) {
   const micHead = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.1, 4, 8), new THREE.MeshStandardMaterial({ color: 0x0c0c10, roughness: 0.3, metalness: 0.6 }));
   micHead.rotation.z = Math.PI / 2.2; micHead.position.set(cx + 1.0, 1.03, cz + 0.34); scene.add(micHead);
 }
+// a Meshy-generated broadcast camera on a wheeled pedestal, parked in the opposite foreground
+// corner from the host's own podium/mic stand - purely set dressing (it doesn't actually render
+// anything), there to read as "there's a crew filming this" rather than a floating game-show set.
+// Angled to point back toward the stage/host area it's ostensibly covering.
+function addStudioCamera(scene) {
+  new GLTFLoader().loadAsync('/studio-camera.glb').then(gltf => {
+    const cam = gltf.scene;
+    const box = new THREE.Box3().setFromObject(cam);
+    const height = Math.max(0.1, box.max.y - box.min.y);
+    const scale = 1.7 / height; // ~human-eye-height camera body+tripod
+    cam.scale.setScalar(scale);
+    const minY = box.min.y * scale;
+    // mirrors the host podium's placement/depth on the opposite side of the stage (the camera's
+    // horizontal field of view narrows a lot at shallow depth, so a corner position close to the
+    // viewing camera like the podium's own x=-3.8 at z=5.6 is actually near the edge of what's
+    // visible at all - this stays inside that envelope rather than sitting just out of frame)
+    const px = 3.9, pz = 6.4;
+    cam.position.set(px, -minY, pz);
+    // model's rest pose faces +Z (same Meshy export convention as the host/audience models) - yaw it
+    // to point its lens back toward the main dance-floor/host area instead of out at the viewer
+    const [tx, , tz] = [-1.5, 0, 4.5];
+    cam.rotation.y = Math.atan2(tx - px, tz - pz);
+    scene.add(cam);
+  }).catch(err => console.error('studio camera failed to load', err));
+}
+// a Meshy-generated overhead lighting truss with can fixtures, stretched to span the width of the
+// stage above the host - again pure set dressing (the actual illumination still comes from the
+// invisible point/spot lights below), there so the stage reads as lit by a real rig rather than by
+// nothing visible at all.
+function addLightingTruss(scene) {
+  new GLTFLoader().loadAsync('/lighting-truss.glb').then(gltf => {
+    const truss = gltf.scene;
+    const box = new THREE.Box3().setFromObject(truss);
+    const width = Math.max(0.1, box.max.x - box.min.x);
+    const scale = 15 / width; // spans most of the stage's visible width overhead
+    truss.scale.setScalar(scale);
+    const scaledMinX = box.min.x * scale, scaledMaxX = box.max.x * scale;
+    const scaledMaxY = box.max.y * scale;
+    const centerX = (scaledMinX + scaledMaxX) / 2;
+    truss.position.set(-centerX, 8.7 - scaledMaxY, 1.5);
+    scene.add(truss);
+  }).catch(err => console.error('lighting truss failed to load', err));
+}
 // tiered rows of a studio audience behind the stage, standing on stepped risers (like real bleacher
 // seating), with a thin neon edge strip along each step's front lip. Each seat gets one of three
 // Meshy-generated 3D audience character models (assets/audience-1.glb etc - clapping woman,
@@ -1118,6 +1161,8 @@ function initStage() {
   addNeonRings(scene);
   const wallOrbs = addWallDecor(scene);
   addHostPodium(scene);
+  addStudioCamera(scene);
+  addLightingTruss(scene);
   const audience = addAudience(scene);
   const marqueeBulbs = addMarqueeLights(scene);
   const marqueeSignBulbs = addStarburstMarquee(scene);
