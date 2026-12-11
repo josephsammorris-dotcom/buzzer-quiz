@@ -1640,6 +1640,25 @@ function initStage() {
   // zeroed, so the manual position tween in hostWalkTo can move him at the exact speed his legs are
   // already animating for, instead of a guessed number that drifts in or out of sync with his stride
   function isHipsTrack(trackName) { return /hips$/i.test(trackName.split('.')[0]); }
+  // The 'Dead' clip (the host's reaction to a wrong/pie-hit answer) is choreographed as a full
+  // stumble-and-collapse: its Hips track drops from standing height down toward the floor, including
+  // a brief airborne moment as he goes down. That's fine in principle, but this clip was authored for
+  // different proportions/floor placement than this rig, so the lowest part of the fall reads as
+  // floating above (or sinking through) the floor rather than landing on it - particularly visible
+  // right around where the fall settles. Clamping the Hips Y track to a measured minimum keeps the
+  // "goes down" read of the fall while stopping it short of the part that looks broken; picked by
+  // rendering the clip frame-by-frame and finding the lowest value that still looks grounded rather
+  // than floating or clipped (see chat history for the comparison renders). This only trims the
+  // bottom of the authored motion - stripRootDrift below (which runs on every clip, Dead included)
+  // still handles the horizontal drift.
+  function clampHipsFloor(clip, minRaw) {
+    for (const track of clip.tracks) {
+      if (!track.name.endsWith('.position') || !isHipsTrack(track.name)) continue;
+      const vals = track.values;
+      for (let i = 1; i < vals.length; i += 3) vals[i] = Math.max(vals[i], minRaw);
+    }
+    return clip;
+  }
   function stripRootDrift(clip, modelScale = 1) {
     for (const track of clip.tracks) {
       if (!track.name.endsWith('.position')) continue;
@@ -1833,7 +1852,9 @@ function initStage() {
           clip.name = parts[1].trim().replace(/\s+/g, '_').replace(/_\d+$/, '')
             .split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join('_');
         }
-        HOST.actions[clip.name] = mixer.clipAction(clampRootYaw(stripRootDrift(clip, rootMotionScale)));
+        let processedClip = clampRootYaw(stripRootDrift(clip, rootMotionScale));
+        if (processedClip.name === 'Dead') processedClip = clampHipsFloor(processedClip, 40);
+        HOST.actions[clip.name] = mixer.clipAction(processedClip);
       }
     }
     HOST.ready = true;
