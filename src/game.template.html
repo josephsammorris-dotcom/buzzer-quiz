@@ -906,6 +906,96 @@ function addHostPodium(scene) {
   const topper = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.76), new THREE.MeshBasicMaterial({ map: makePodiumTopperTexture(), transparent: true }));
   topper.position.set(cx, lecternY + 0.68, cz + 0.16); scene.add(topper);
 }
+// --- audience texture recoloring -------------------------------------------------------------
+// Each audience model is a single baked-texture material with no separate skin/hair/clothing
+// regions to target individually, so getting real per-seat skin and hair tone variety (not just a
+// uniform color tint over the whole figure) means classifying pixels by color and repainting them
+// directly in the texture. Skin and hair are detected by where they tend to sit in HSL space
+// (skin: warm hue, moderate saturation/lightness; hair: low lightness or low saturation) and
+// recolored toward a randomly chosen real-world-ish target tone while keeping the original
+// lightness channel (partially, for hair fully) so the baked shading/highlights still read
+// naturally. Everything else (clothing, shoes, props) gets the old uniform outfit-color multiply
+// instead, baked into the same pass so it doesn't also wash out the new skin/hair tones.
+function rgbToHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let h, s; const l = (max + min) / 2;
+  if (max === min) { h = s = 0; }
+  else {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+      case g: h = (b - r) / d + 2; break;
+      default: h = (r - g) / d + 4; break;
+    }
+    h *= 60;
+  }
+  return [h, s, l];
+}
+function hslToRgb(h, s, l) {
+  h = ((h % 360) + 360) % 360 / 360;
+  let r, g, b;
+  if (s === 0) { r = g = b = l; }
+  else {
+    const hue2rgb = (p, q, t) => {
+      if (t < 0) t += 1; if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    };
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    r = hue2rgb(p, q, h + 1 / 3); g = hue2rgb(p, q, h); b = hue2rgb(p, q, h - 1 / 3);
+  }
+  return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+}
+// skin/hair target tones to recolor toward - paired by index so each combo reads as a plausible
+// person (pale+dark hair, deep brown+black, tan+blonde, etc. all still happen since combos also
+// get shuffled against outfit tints independently below)
+// Calibrated against actual sampled pixels from the baked textures: this art style paints skin at
+// very high, consistently flat saturation (~0.9-0.97, hue ~20-30) - well above where generic skin-
+// detection heuristics usually cap out - while hair sits in a low-saturation warm-brown band
+// (~0.2-0.3 sat, hue ~30-40, mid-low lightness) that unfortunately overlaps a little with some
+// neutral/khaki clothing tones in these particular models; there's no way to fully separate the two
+// by color alone without per-region UV data, so a little clothing occasionally gets hair-tinted too.
+const AUDIENCE_SKIN_TONES = [
+  { h: 18, s: 0.55, l: 0.84 }, { h: 22, s: 0.75, l: 0.72 }, { h: 28, s: 0.65, l: 0.6 },
+  { h: 24, s: 0.8, l: 0.55 }, { h: 20, s: 0.65, l: 0.4 }, { h: 16, s: 0.55, l: 0.26 },
+];
+const AUDIENCE_HAIR_TONES = [
+  { h: 0, s: 0, l: 0.05 }, { h: 22, s: 0.5, l: 0.18 }, { h: 28, s: 0.55, l: 0.34 },
+  { h: 45, s: 0.7, l: 0.62 }, { h: 10, s: 0.6, l: 0.34 }, { h: 0, s: 0, l: 0.8 },
+];
+function buildAudienceVariantTexture(baseImage, skinTarget, hairTarget, outfitTint) {
+  const size = 512; // downscaled well below the source 2048px - these figures are small and distant
+  const canvas = document.createElement('canvas');
+  canvas.width = size; canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(baseImage, 0, 0, size, size);
+  const imgData = ctx.getImageData(0, 0, size, size);
+  const d = imgData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const [h, s, l] = rgbToHsl(d[i], d[i + 1], d[i + 2]);
+    if (h >= 2 && h <= 48 && s >= 0.32 && l >= 0.15 && l <= 0.95) {
+      const [nr, ng, nb] = hslToRgb(skinTarget.h, skinTarget.s, l * 0.3 + skinTarget.l * 0.7);
+      d[i] = nr; d[i + 1] = ng; d[i + 2] = nb;
+    } else if (h >= 15 && h <= 55 && s <= 0.4 && l <= 0.5) {
+      const [nr, ng, nb] = hslToRgb(hairTarget.h, hairTarget.s, l * 0.35 + hairTarget.l * 0.65);
+      d[i] = nr; d[i + 1] = ng; d[i + 2] = nb;
+    } else {
+      d[i] = Math.min(255, d[i] * outfitTint.r);
+      d[i + 1] = Math.min(255, d[i + 1] * outfitTint.g);
+      d[i + 2] = Math.min(255, d[i + 2] * outfitTint.b);
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.flipY = false; // match GLTFLoader's textures, which this is replacing on the same mesh
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 // tiered rows of a studio audience behind the stage, standing on stepped risers (like real bleacher
 // seating), with a thin neon edge strip along each step's front lip. Each seat gets one of three
 // Meshy-generated 3D audience character models (assets/audience-1.glb etc - clapping woman,
@@ -932,12 +1022,7 @@ function addAudience(scene) {
   // the host model uses below.
   const people = [];
   const perRow = 18;
-  // Each audience model is a single baked-texture material (no separate clothing/skin materials to
-  // target individually), so there's no way to recolor just the shirt. Instead each seat gets a
-  // mild per-instance multiplicative color tint on top of its whole texture - kept close enough to
-  // neutral that skin/hair don't look wrong, but different enough between seats that clothing (which
-  // covers by far the most screen area on each figure) reads as varied from seat to seat rather than
-  // every copy of the same model looking identical.
+  // outfit tints (for clothing/props - everything the skin/hair classifier above doesn't claim)
   const outfitTints = [
     { r: 1.15, g: 0.82, b: 0.8 },  // red
     { r: 0.8, g: 0.88, b: 1.2 },   // blue
@@ -954,6 +1039,16 @@ function addAudience(scene) {
     const variants = gltfs.map(gltf => {
       const box = new THREE.Box3().setFromObject(gltf.scene);
       return { scene: gltf.scene, height: Math.max(0.1, box.max.y - box.min.y), minY: box.min.y };
+    });
+    // bake a handful of distinct skin/hair/outfit texture variants per base model up front (rather
+    // than per seat - 100+ seats sharing ~6 baked looks per model is plenty of visible variety for a
+    // crowd shot and far cheaper than recoloring a fresh texture for every single seat)
+    variants.forEach(variant => {
+      let mesh = null;
+      variant.scene.traverse(n => { if (n.isMesh && !mesh) mesh = n; });
+      const baseImage = mesh.material.map.image;
+      variant.colorVariants = AUDIENCE_SKIN_TONES.map((skin, i) =>
+        buildAudienceVariantTexture(baseImage, skin, AUDIENCE_HAIR_TONES[i], outfitTints[(Math.random() * outfitTints.length) | 0]));
     });
     for (let r = 0; r < rows; r++) {
       const topY = (r + 1) * rowHeight;
@@ -981,15 +1076,18 @@ function addAudience(scene) {
         // is cloned first so dimming one seat doesn't affect every other clone sharing that model
         // real 3D models (unlike the old flat painted sprites) already respond to scene lighting and
         // read dimmer with distance on their own, so this needs to be far gentler than the old sprite
-        // dimming or the crowd washes out to near-white under the stage's ambient/ bloom
+        // dimming or the crowd washes out to near-white under the stage's ambient/ bloom. Skin, hair
+        // and outfit color are already baked into the per-seat texture variant below, so this only
+        // ever applies a uniform brightness scale - a hue-shifting multiply here would wash the baked
+        // skin/hair tones back out.
         const rowDim = 1.05 - r * 0.045;
         const dim = rowDim * (0.85 + Math.random() * 0.2);
-        const outfit = outfitTints[(Math.random() * outfitTints.length) | 0];
-        const tint = new THREE.Color(dim * outfit.r, dim * outfit.g, dim * outfit.b * 1.06);
+        const colorTex = variant.colorVariants[(Math.random() * variant.colorVariants.length) | 0];
         obj.traverse(n => {
           if (n.isMesh) {
             n.material = n.material.clone();
-            if (n.material.color) n.material.color.multiply(tint);
+            n.material.map = colorTex;
+            if (n.material.color) n.material.color.setRGB(dim, dim, dim * 1.04);
           }
         });
         const baseY = topY - variant.minY * scale; // feet on the step surface
