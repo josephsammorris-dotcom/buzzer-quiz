@@ -1179,13 +1179,49 @@ function initStage() {
       if (!track.name.endsWith('.position')) continue;
       if (!isHipsTrack(track.name)) continue;
       const vals = track.values;
+      const count = vals.length / 3;
       const x0 = vals[0], z0 = vals[2];
+      const xN = vals[vals.length - 3], zN = vals[vals.length - 1];
       if (clip.name === 'Walking' && vals.length >= 6) {
-        const xN = vals[vals.length - 3], zN = vals[vals.length - 1];
         const strideDist = Math.hypot(xN - x0, zN - z0) * modelScale; // model-space -> world-space
         if (strideDist > 0.01 && clip.duration > 0) WALK_SPEED = strideDist / clip.duration;
+        // Walking's translation is replaced entirely by hostWalkTo's own manual position tween
+        // (the legs animate in place here, and the external tween is what actually carries him
+        // across the stage), so this one clip still gets a full flatten, same as before.
+        for (let i = 0; i < vals.length; i += 3) { vals[i] = x0; vals[i + 2] = z0; }
+        continue;
       }
-      for (let i = 0; i < vals.length; i += 3) { vals[i] = x0; vals[i + 2] = z0; }
+      // Every other clip (Idle, dance, gestures, Dead...) is meant to play rooted on the spot - but
+      // fully flattening every keyframe to frame 0's position, as this used to do, removed whatever
+      // authored stepping/weight-shift/groove was baked into the clip right along with the unwanted
+      // drift: the limbs kept swinging while the torso stayed welded to one point, which read as him
+      // sliding in place rather than genuinely dancing/gesturing. Subtract the NET drift from first
+      // frame to last (a straight line over the clip's duration) so a looping animation still can't
+      // slowly walk him off his mark over many repeats, leaving the frame-to-frame wobble relative to
+      // that line - the actual performance - as a residual on top.
+      // Some clips (the dance in particular) were authored for a performer roaming a much bigger
+      // floor, so even with net drift removed that residual wobble is still large enough in world
+      // space to carry him clean off camera mid-loop - worse than the sliding-in-place it replaced.
+      // Cap the residual's peak magnitude to a sane on-the-spot sway instead of using it raw: a clip
+      // with gentle, already-small motion (a gesture's sway) passes through essentially untouched,
+      // while one with a big authored travel distance gets scaled down to fit, keeping its shape
+      // (and the ratio between its X and Z swing) rather than being flattened again.
+      const residuals = [];
+      let peak = 0;
+      for (let i = 0; i < vals.length; i += 3) {
+        const t = count > 1 ? (i / 3) / (count - 1) : 0;
+        const rx = vals[i] - (x0 + (xN - x0) * t);
+        const rz = vals[i + 2] - (z0 + (zN - z0) * t);
+        residuals.push(rx, rz);
+        peak = Math.max(peak, Math.abs(rx), Math.abs(rz));
+      }
+      const maxWorldSwing = 0.3; // metres either side of his mark - visible stepping without leaving the spotlight
+      const maxRawSwing = modelScale > 0 ? maxWorldSwing / modelScale : peak;
+      const damp = peak > maxRawSwing ? maxRawSwing / peak : 1;
+      for (let i = 0, k = 0; i < vals.length; i += 3, k += 2) {
+        vals[i] = x0 + residuals[k] * damp;
+        vals[i + 2] = z0 + residuals[k + 1] * damp;
+      }
     }
     return clip;
   }
