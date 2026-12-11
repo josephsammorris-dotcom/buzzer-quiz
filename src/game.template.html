@@ -938,6 +938,22 @@ function addAudience(scene) {
   // the host model uses below.
   const people = [];
   const perRow = 18;
+  // Each audience model is a single baked-texture material (no separate clothing/skin materials to
+  // target individually), so there's no way to recolor just the shirt. Instead each seat gets a
+  // mild per-instance multiplicative color tint on top of its whole texture - kept close enough to
+  // neutral that skin/hair don't look wrong, but different enough between seats that clothing (which
+  // covers by far the most screen area on each figure) reads as varied from seat to seat rather than
+  // every copy of the same model looking identical.
+  const outfitTints = [
+    { r: 1.15, g: 0.82, b: 0.8 },  // red
+    { r: 0.8, g: 0.88, b: 1.2 },   // blue
+    { r: 0.85, g: 1.12, b: 0.8 },  // green
+    { r: 1.15, g: 1.0, b: 0.6 },   // gold
+    { r: 1.1, g: 0.8, b: 1.1 },    // purple
+    { r: 1.15, g: 0.92, b: 0.58 }, // orange
+    { r: 0.72, g: 1.08, b: 1.05 }, // teal
+    { r: 1, g: 1, b: 1 },          // unchanged (the model's own original outfit color)
+  ];
   Promise.all(['/audience-1.glb', '/audience-2.glb', '/audience-3.glb'].map(url => new GLTFLoader().loadAsync(url))).then(gltfs => {
     // measure each model's natural standing height once, so every clone can be rescaled to a
     // consistent (but varied) target height regardless of the raw size Meshy happened to generate
@@ -974,10 +990,12 @@ function addAudience(scene) {
         // dimming or the crowd washes out to near-white under the stage's ambient/ bloom
         const rowDim = 1.05 - r * 0.045;
         const dim = rowDim * (0.85 + Math.random() * 0.2);
+        const outfit = outfitTints[(Math.random() * outfitTints.length) | 0];
+        const tint = new THREE.Color(dim * outfit.r, dim * outfit.g, dim * outfit.b * 1.06);
         obj.traverse(n => {
           if (n.isMesh) {
             n.material = n.material.clone();
-            if (n.material.color) n.material.color.multiply(new THREE.Color(dim, dim, dim * 1.06));
+            if (n.material.color) n.material.color.multiply(tint);
           }
         });
         const baseY = topY - variant.minY * scale; // feet on the step surface
