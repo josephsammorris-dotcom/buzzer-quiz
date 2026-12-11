@@ -378,7 +378,7 @@ function avatarHTML(photo, colour, name, cls = 'avatar') {
 }
 
 // ---------------------------------------------------------------- the host character (TV only)
-const HOST_CELEBRATIONS = ['Agree_Gesture', 'All_Night_Dance'];
+const HOST_CELEBRATIONS = ['Victory_Cheer', 'All_Night_Dance'];
 const HOST_POS = [-3.8, 0, 5];
 // just past the left edge of what the camera actually sees at his depth (not miles off in the
 // wings) - otherwise almost the whole walk-on happens invisibly off-frame and all that's left to
@@ -397,21 +397,41 @@ const LOOK_SCREEN_YAW = THREE.MathUtils.degToRad(28);
 // the clip's own step cadence rather than derived from data that isn't there.
 let WALK_SPEED = 1.7;
 const HOST = { mixer: null, actions: {}, current: null, ready: false, obj: null, walk: null, partying: false, openingActive: false, audio: null, clearExtraConfetti: null, showConfetti: null, faceYaw: LOOK_ROOM_YAW, lightPhase: 'full' };
-function hostPlay(name, { loop = false, fadeMs = 350, onDone } = {}) {
+// Crossfades are driven by hand (via HOST.blend, eased every frame in the render loop below) rather
+// than three.js's built-in action.fadeIn()/fadeOut(), which ramp weight linearly - fine for a quick
+// walk-cycle swap, but a straight-line blend between two very different poses (e.g. Idle's neutral
+// stance into a big gesture) reads as a noticeable "snap" partway through. Easing the same smoothstep
+// curve already used for the walk-on tween (see the loop below) makes every clip change, not just
+// that one tween, settle in and out smoothly instead of cutting at a constant rate.
+function hostPlay(name, { loop = false, fadeMs = 600, onDone } = {}) {
   if (!HOST.ready) return;
   const next = HOST.actions[name];
   if (!next) return;
   const prev = HOST.current;
   if (prev === next && loop) return; // already looping this clip, leave it running
+  // an earlier crossfade still in flight gets snapped to completion first, so the eased blend below
+  // only ever has to interpolate between two actions at a time, never three
+  if (HOST.blend) {
+    HOST.blend.from.setEffectiveWeight(0); HOST.blend.from.enabled = false;
+    HOST.blend.to.setEffectiveWeight(1);
+    HOST.blend = null;
+  }
   next.reset();
   next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
   next.clampWhenFinished = !loop;
-  next.fadeIn(fadeMs / 1000).play();
-  if (prev && prev !== next) prev.fadeOut(fadeMs / 1000);
+  next.enabled = true;
+  next.setEffectiveTimeScale(1);
+  next.play();
+  if (prev && prev !== next) {
+    next.setEffectiveWeight(0);
+    HOST.blend = { from: prev, to: next, t0: performance.now(), dur: Math.max(1, fadeMs) };
+  } else {
+    next.setEffectiveWeight(1);
+  }
   HOST.current = next;
   if (HOST.onFinished) { HOST.mixer.removeEventListener('finished', HOST.onFinished); HOST.onFinished = null; }
   if (!loop) {
-    HOST.onFinished = e => { if (e.action === next) (onDone ? onDone() : hostPlay('Idle', { loop: true, fadeMs: 450 })); };
+    HOST.onFinished = e => { if (e.action === next) (onDone ? onDone() : hostPlay('Idle', { loop: true, fadeMs: 600 })); };
     HOST.mixer.addEventListener('finished', HOST.onFinished);
   }
 }
@@ -431,7 +451,7 @@ function hostWalkTo(x, z, onArrive) {
   const x0 = HOST.obj.position.x, z0 = HOST.obj.position.z;
   const dist = Math.hypot(x - x0, z - z0);
   if (dist > 0.05) HOST.faceYaw = Math.atan2(x - x0, z - z0);
-  hostPlay('Walking', { loop: true, fadeMs: 300 });
+  hostPlay('Walking', { loop: true, fadeMs: 500 });
   HOST.walk = { x0, z0, x1: x, z1: z, t0: performance.now(), dur: Math.max(500, (dist / WALK_SPEED) * 1000), onArrive };
 }
 // cuts the opening music/dance short (e.g. the host clicks Start game early) and snaps the host
@@ -446,7 +466,7 @@ function stopOpeningSequence() {
   HOST.faceYaw = LOOK_ROOM_YAW;
   HOST.walk = null;
   if (HOST.obj) { HOST.obj.position.set(...HOST_POS); HOST.obj.rotation.y = LOOK_ROOM_YAW; }
-  hostPlay('Idle', { loop: true, fadeMs: 300 });
+  hostPlay('Idle', { loop: true, fadeMs: 500 });
 }
 
 // ---------------------------------------------------------------- networking (host-authoritative, full-state broadcast)
@@ -574,7 +594,7 @@ function startTick() {
       netSend({ t: 'snap', state });
     } else if (state.phase === 'recap' && Date.now() >= (state._recapUntil || 0)) {
       if (state.roundIndex < state.rounds.length) { E.startRound(state); state._introUntil = Date.now() + 1800; sfx('roundIntro'); netSend({ t: 'snap', state }); }
-      else { state.phase = 'finished'; state.winner = E.byScore(state)[0] || null; sfx('winner'); hostPlay('All_Night_Dance', { loop: true, fadeMs: 500 }); netSend({ t: 'snap', state }); }
+      else { state.phase = 'finished'; state.winner = E.byScore(state)[0] || null; sfx('winner'); hostPlay('All_Night_Dance', { loop: true, fadeMs: 600 }); netSend({ t: 'snap', state }); }
     } else if (state.phase === 'intro' && Date.now() >= (state._introUntil || 0)) {
       E.nextQuestion(state); state._tensionPlayed = false; netSend({ t: 'snap', state });
     }
@@ -1416,7 +1436,7 @@ function initStage() {
       if (!HOST.openingActive || wound) return; wound = true;
       HOST.partying = false; clearExtraConfetti();
       fadeOutAudio(audio, 2500);
-      hostWalkTo(HOST_POS[0], HOST_POS[2], () => { HOST.faceYaw = LOOK_ROOM_YAW; hostPlay('Idle', { loop: true, fadeMs: 450 }); });
+      hostWalkTo(HOST_POS[0], HOST_POS[2], () => { HOST.faceYaw = LOOK_ROOM_YAW; hostPlay('Idle', { loop: true, fadeMs: 600 }); });
       HOST.openingActive = false;
     };
     audio.addEventListener('timeupdate', () => {
@@ -1439,7 +1459,7 @@ function initStage() {
   // targets bones by NAME, not by direct object reference, so a clip loaded from one of these sibling
   // files plays back correctly on HOST.obj's own skeleton below without any merging of the files
   // themselves - they just need to share the same bone names, which they do (same rig_task_id).
-  const HOST_ANIMATION_FILES = ['/host.glb', '/host-anim-walking.glb', '/host-anim-wave.glb', '/host-anim-agree.glb', '/host-anim-dance.glb', '/host-anim-dead.glb'];
+  const HOST_ANIMATION_FILES = ['/host.glb', '/host-anim-walking.glb', '/host-anim-wave.glb', '/host-anim-victory-cheer.glb', '/host-anim-dance.glb', '/host-anim-dead.glb'];
   Promise.all(HOST_ANIMATION_FILES.map(url => new GLTFLoader().loadAsync(url).catch(err => { console.error(`${url} failed to load`, err); return null; }))).then(gltfs => {
     const base = gltfs[0];
     if (!base) { console.error('host base model failed to load - no host.glb, nothing to show'); return; }
@@ -1505,6 +1525,16 @@ function initStage() {
   (function loop() {
     t += 0.004; camera.position.x = Math.sin(t) * 0.6; camera.lookAt(0, 1.5, 0);
     const dt = clock.getDelta();
+    // ease the current animation crossfade (see hostPlay) before advancing the mixer, so this
+    // frame's pose is evaluated with the up-to-date blend weights
+    if (HOST.blend) {
+      const b = HOST.blend;
+      const kRaw = Math.min(1, (performance.now() - b.t0) / b.dur);
+      const k = kRaw * kRaw * (3 - 2 * kRaw); // smoothstep - same curve as the walk-on tween below
+      b.from.setEffectiveWeight(1 - k);
+      b.to.setEffectiveWeight(k);
+      if (kRaw >= 1) { b.from.enabled = false; HOST.blend = null; }
+    }
     if (HOST.mixer) HOST.mixer.update(dt);
     // advance the host's walk-on / walk-back tween, if one is in progress, easing in and out of it
     // rather than moving at a constant speed (which read as robotic/sliding)
