@@ -1576,8 +1576,16 @@ function initStage() {
     setTimeout(windDown, TRACK_MS - 2500);
   }
 
-  new GLTFLoader().load('/host.glb', gltf => {
-    const host = gltf.scene;
+  // host.glb carries the mesh/skeleton plus the Idle clip; the rest are separate single-clip exports
+  // from the same rig (Meshy's Animation API returns one glb per applied action). A glTF AnimationClip
+  // targets bones by NAME, not by direct object reference, so a clip loaded from one of these sibling
+  // files plays back correctly on HOST.obj's own skeleton below without any merging of the files
+  // themselves - they just need to share the same bone names, which they do (same rig_task_id).
+  const HOST_ANIMATION_FILES = ['/host.glb', '/host-anim-walking.glb', '/host-anim-wave.glb', '/host-anim-agree.glb', '/host-anim-dance.glb', '/host-anim-dead.glb'];
+  Promise.all(HOST_ANIMATION_FILES.map(url => new GLTFLoader().loadAsync(url).catch(err => { console.error(`${url} failed to load`, err); return null; }))).then(gltfs => {
+    const base = gltfs[0];
+    if (!base) { console.error('host base model failed to load - no host.glb, nothing to show'); return; }
+    const host = base.scene;
     host.position.set(...HOST_OFFSTAGE);
     host.scale.setScalar(1.6);
     // model's rest pose already faces +Z, which is toward the camera at this stage position
@@ -1585,19 +1593,31 @@ function initStage() {
     HOST.obj = host;
     const mixer = new THREE.AnimationMixer(host);
     HOST.mixer = mixer;
-    // Meshy's exported clip names look like "Armature|Idle|baselayer" rather than a bare "Idle" -
-    // pull out the middle segment (the actual action name) and rename the clip itself to it, so
-    // hostPlay('Idle'), hostPlay('Walking') etc keep working unchanged, and so stripRootDrift's own
-    // clip.name check below keeps matching too, regardless of which pipeline produced the asset.
-    for (const clip of gltf.animations) {
-      const parts = clip.name.split('|');
-      if (parts.length >= 2) clip.name = parts[1];
-      HOST.actions[clip.name] = mixer.clipAction(clampRootYaw(stripRootDrift(clip, host.scale.x)));
+    // Meshy's exported clip names look like "Armature|Big Wave Hello|baselayer" rather than a bare
+    // "Big_Wave_Hello" - pull out the middle segment (the actual action name) and normalize spaces
+    // to underscores to match this game's existing Pascal_Snake_Case action names (Agree_Gesture,
+    // All_Night_Dance, Big_Wave_Hello, Dead, Walking, Idle - all genuine Meshy animation-library
+    // names, which is how the original host model's clips came to be named this way too), so
+    // hostPlay('Walking') etc and stripRootDrift's own clip.name check keep working unchanged
+    // regardless of which rig/animation pipeline produced the asset.
+    for (const gltf of gltfs) {
+      if (!gltf) continue;
+      for (const clip of gltf.animations) {
+        const parts = clip.name.split('|');
+        // most library actions already come through exactly as "Big_Wave_Hello" etc, but a few (e.g.
+        // "walking_2") are lowercase and/or carry a trailing variant number - strip that and
+        // Title_Case each word so every clip lines up with this game's naming convention regardless
+        if (parts.length >= 2) {
+          clip.name = parts[1].trim().replace(/\s+/g, '_').replace(/_\d+$/, '')
+            .split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join('_');
+        }
+        HOST.actions[clip.name] = mixer.clipAction(clampRootYaw(stripRootDrift(clip, host.scale.x)));
+      }
     }
     HOST.ready = true;
     hostPlay('Idle', { loop: true, fadeMs: 0 });
     startOpeningSequence();
-  }, undefined, err => console.error('host model failed to load', err));
+  });
 
   function resize() {
     const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;

@@ -1287,7 +1287,13 @@ function initStage() {
       if (!gltf) continue;
       for (const clip of gltf.animations) {
         const parts = clip.name.split('|');
-        if (parts.length >= 2) clip.name = parts[1].trim().replace(/\s+/g, '_');
+        // most library actions already come through exactly as "Big_Wave_Hello" etc, but a few (e.g.
+        // "walking_2") are lowercase and/or carry a trailing variant number - strip that and
+        // Title_Case each word so every clip lines up with this game's naming convention regardless
+        if (parts.length >= 2) {
+          clip.name = parts[1].trim().replace(/\s+/g, '_').replace(/_\d+$/, '')
+            .split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join('_');
+        }
         HOST.actions[clip.name] = mixer.clipAction(clampRootYaw(stripRootDrift(clip, host.scale.x)));
       }
     }
