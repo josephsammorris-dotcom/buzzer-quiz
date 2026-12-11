@@ -35,6 +35,7 @@
   },
   "lighting-truss": {
     "prompt": "a stylized cartoon overhead stage lighting truss bar, a straight aluminum beam with five round spotlight can fixtures clamped along its length, bold saturated colors, glossy game-show aesthetic, white background",
-    "previewTaskId": "01a262b4-f89d-718c-97c4-4e042e8bd05f"
+    "previewTaskId": "01a262b4-f89d-718c-97c4-4e042e8bd05f",
+    "refineTaskId": "01a262b7-e317-75d7-8328-61d8159ab2f6"
   }
 }
