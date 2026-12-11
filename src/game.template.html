@@ -1276,6 +1276,18 @@ function initStage() {
     HOST.obj = host;
     const mixer = new THREE.AnimationMixer(host);
     HOST.mixer = mixer;
+    // stripRootDrift's stride measurement needs the TOTAL scale from the Hips bone's local space down
+    // to world space, not just this top-level object's own scale - Meshy's rig nests the skeleton
+    // under an "Armature" node that carries its own 0.01 scale (converting its raw/near-centimetre
+    // bone units to metres), which host.scale alone doesn't account for. Using only host.scale.x here
+    // previously made every measured stride ~100x too large, so the walk-on tween (distance/measured
+    // speed) collapsed to its 500ms floor regardless of actual distance - he covered the whole stage
+    // in a blink. Read the real total scale straight off the bone instead of assuming a flat hierarchy.
+    host.updateMatrixWorld(true);
+    const hipsBone = host.getObjectByName('Hips');
+    const hipsWorldScale = new THREE.Vector3(1, 1, 1);
+    if (hipsBone) hipsBone.getWorldScale(hipsWorldScale);
+    const rootMotionScale = hipsBone ? hipsWorldScale.z : host.scale.x; // z is the axis the stride runs along
     // Meshy's exported clip names look like "Armature|Big Wave Hello|baselayer" rather than a bare
     // "Big_Wave_Hello" - pull out the middle segment (the actual action name) and normalize spaces
     // to underscores to match this game's existing Pascal_Snake_Case action names (Agree_Gesture,
@@ -1294,7 +1306,7 @@ function initStage() {
           clip.name = parts[1].trim().replace(/\s+/g, '_').replace(/_\d+$/, '')
             .split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join('_');
         }
-        HOST.actions[clip.name] = mixer.clipAction(clampRootYaw(stripRootDrift(clip, host.scale.x)));
+        HOST.actions[clip.name] = mixer.clipAction(clampRootYaw(stripRootDrift(clip, rootMotionScale)));
       }
     }
     HOST.ready = true;
