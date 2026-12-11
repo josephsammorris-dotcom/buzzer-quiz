@@ -1272,6 +1272,47 @@ function addLightingTruss(scene) {
     scene.add(truss);
   }).catch(err => console.error('lighting truss failed to load', err));
 }
+// a boom mic dipping into shot from above - the classic "oops, the mic's in frame" sight gag, which
+// reads instantly as "there's a real crew working just out of view" without needing a crew character
+function addBoomMic(scene) {
+  const start = new THREE.Vector3(-6.0, 5.9, 2.0);
+  const end = new THREE.Vector3(-3.8, 4.4, 3.3);
+  const dir = end.clone().sub(start);
+  const len = dir.length();
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x1c1c22, roughness: 0.4, metalness: 0.6 });
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, len, 8), poleMat);
+  pole.position.copy(start).add(dir.clone().multiplyScalar(0.5));
+  pole.quaternion.copy(q);
+  scene.add(pole);
+
+  const windscreenMat = new THREE.MeshStandardMaterial({ color: 0x8a8a8a, roughness: 0.95 });
+  const windscreen = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.55, 6, 10), windscreenMat);
+  windscreen.position.copy(end);
+  windscreen.quaternion.copy(q);
+  scene.add(windscreen);
+}
+// a classic red-bordered "ON AIR" sign, canvas-texture plane in the same self-lit-glow style as the
+// podium's own HOST topper, mounted up on the side wall clear of the marquee/QR-code UI clutter
+function makeOnAirSignTexture() {
+  const w = 420, h = 220;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#120808'; ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = '#ff2d2d'; ctx.lineWidth = 10;
+  ctx.strokeRect(14, 14, w - 28, h - 28);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = 'bold 86px sans-serif';
+  ctx.fillStyle = '#ff2d2d'; ctx.shadowColor = '#ff2d2d'; ctx.shadowBlur = 22;
+  ctx.fillText('ON AIR', w / 2, h / 2 + 4);
+  return new THREE.CanvasTexture(c);
+}
+function addOnAirSign(scene) {
+  const tex = makeOnAirSignTexture();
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.78), new THREE.MeshBasicMaterial({ map: tex }));
+  sign.position.set(-9.4, 6.0, -5.5); sign.rotation.y = 0.35;
+  scene.add(sign);
+}
 // tiered rows of a studio audience behind the stage, standing on stepped risers (like real bleacher
 // seating), with a thin neon edge strip along each step's front lip. Each seat gets one of three
 // Meshy-generated 3D audience character models (assets/audience-1.glb etc - clapping woman,
@@ -1459,6 +1500,36 @@ function makeFloorTexture() {
   return new THREE.CanvasTexture(c);
 }
 
+// an abstract "LED video wall" look for the main curved backdrop behind the stage - mostly dark
+// bezelled panel cells with a scattered minority lit up in the game's own neon palette, used as both
+// the diffuse map and (doubled as) an emissive map so the lit cells actually glow rather than just
+// being a flat painted pattern, reading as a real broadcast video wall instead of a plain backdrop
+function makeLEDWallTexture() {
+  const w = 2048, h = 768;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#0a0620'; ctx.fillRect(0, 0, w, h);
+  const cols = 48, rows = 16;
+  const cellW = w / cols, cellH = h / rows;
+  const palette = ['#ff2fd6', '#2fe0ff', '#ffb13f', '#9b5cff', '#4dffb0', '#ffe84d'];
+  for (let r = 0; r < rows; r++) {
+    for (let col = 0; col < cols; col++) {
+      if (Math.random() < 0.16) {
+        ctx.fillStyle = palette[(Math.random() * palette.length) | 0];
+        ctx.globalAlpha = 0.3 + Math.random() * 0.6;
+        ctx.fillRect(col * cellW + 1, r * cellH + 1, cellW - 2, cellH - 2);
+      }
+    }
+  }
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 1;
+  for (let col = 0; col <= cols; col++) { ctx.beginPath(); ctx.moveTo(col * cellW, 0); ctx.lineTo(col * cellW, h); ctx.stroke(); }
+  for (let r = 0; r <= rows; r++) { ctx.beginPath(); ctx.moveTo(0, r * cellH); ctx.lineTo(w, r * cellH); ctx.stroke(); }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  return tex;
+}
+
 function initStage() {
   const canvas = $('stage');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
@@ -1472,7 +1543,11 @@ function initStage() {
 
   const floor = new THREE.Mesh(new THREE.CircleGeometry(14, 48), new THREE.MeshStandardMaterial({ map: makeFloorTexture(), roughness: 0.55, metalness: 0.1 }));
   floor.rotation.x = -Math.PI / 2; scene.add(floor);
-  const back = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 10, 48, 1, true, Math.PI * 0.9, Math.PI * 1.2), new THREE.MeshStandardMaterial({ color: 0x241050, side: THREE.BackSide, roughness: 0.8 }));
+  const ledWallTex = makeLEDWallTexture();
+  ledWallTex.repeat.set(3, 1); // tiled a few times around the curved wall for a denser panel grid
+  const back = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 10, 48, 1, true, Math.PI * 0.9, Math.PI * 1.2), new THREE.MeshStandardMaterial({
+    color: 0x3a2868, map: ledWallTex, emissive: 0xffffff, emissiveMap: ledWallTex, emissiveIntensity: 0.9, side: THREE.BackSide, roughness: 0.7,
+  }));
   back.position.y = 5; scene.add(back);
 
   addNeonRings(scene);
@@ -1480,6 +1555,8 @@ function initStage() {
   addHostPodium(scene);
   addStudioCamera(scene);
   addLightingTruss(scene);
+  addBoomMic(scene);
+  addOnAirSign(scene);
   const audience = addAudience(scene);
   const marqueeBulbs = addMarqueeLights(scene);
   const marqueeSignBulbs = addStarburstMarquee(scene);
