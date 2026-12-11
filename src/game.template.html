@@ -378,7 +378,7 @@ function avatarHTML(photo, colour, name, cls = 'avatar') {
 }
 
 // ---------------------------------------------------------------- the host character (TV only)
-const HOST_CELEBRATIONS = ['Victory_Cheer', 'All_Night_Dance'];
+const HOST_CELEBRATIONS = ['Victory_Cheer', 'Motivational_Cheer', 'Cheer_With_Both_Hands_Up', 'Cheer_With_One_Hand_Up'];
 const HOST_POS = [-3.8, 0, 5];
 // just past the left edge of what the camera actually sees at his depth (not miles off in the
 // wings) - otherwise almost the whole walk-on happens invisibly off-frame and all that's left to
@@ -603,7 +603,7 @@ function startTick() {
       netSend({ t: 'snap', state });
     } else if (state.phase === 'recap' && Date.now() >= (state._recapUntil || 0)) {
       if (state.roundIndex < state.rounds.length) { E.startRound(state); state._introUntil = Date.now() + 1800; sfx('roundIntro'); netSend({ t: 'snap', state }); }
-      else { state.phase = 'finished'; state.winner = E.byScore(state)[0] || null; sfx('winner'); hostPlay('All_Night_Dance', { loop: true, fadeMs: 120 }); netSend({ t: 'snap', state }); }
+      else { state.phase = 'finished'; state.winner = E.byScore(state)[0] || null; sfx('winner'); HOST.partying = true; hostDanceLoop(); netSend({ t: 'snap', state }); }
     } else if (state.phase === 'intro' && Date.now() >= (state._introUntil || 0)) {
       E.nextQuestion(state); state._tensionPlayed = false; netSend({ t: 'snap', state });
     }
@@ -1307,7 +1307,7 @@ function initStage() {
   // remembered so the dark-startup/flashing intro can dim everything and then restore it exactly
   const BASE_LIGHT = { key: key.intensity, rim: rim.intensity, amb: amb.intensity, hemi: hemi.intensity, cyan: cyanAccent.intensity, orange: orangeAccent.intensity, host: hostLight.intensity, floor: floorFill.intensity };
 
-  // Several clips (Dead, All_Night_Dance, ...) were authored with large horizontal
+  // Several clips (Dead, the cheer gestures, ...) were authored with large horizontal
   // root-motion on the Hips bone, meant for a character travelling across a stage.
   // Here he's a stationary reactor standing in a fixed spot, so that horizontal
   // drift would carry him clean out of frame during playback. Strip the X/Z
@@ -1487,7 +1487,7 @@ function initStage() {
   // targets bones by NAME, not by direct object reference, so a clip loaded from one of these sibling
   // files plays back correctly on HOST.obj's own skeleton below without any merging of the files
   // themselves - they just need to share the same bone names, which they do (same rig_task_id).
-  const HOST_ANIMATION_FILES = ['/host.glb', '/host-anim-walking.glb', '/host-anim-wave.glb', '/host-anim-victory-cheer.glb', '/host-anim-dance.glb', '/host-anim-dead.glb'];
+  const HOST_ANIMATION_FILES = ['/host.glb', '/host-anim-walking.glb', '/host-anim-wave.glb', '/host-anim-victory-cheer.glb', '/host-anim-motivational-cheer.glb', '/host-anim-cheer-both-hands.glb', '/host-anim-cheer-one-hand.glb', '/host-anim-dead.glb'];
   Promise.all(HOST_ANIMATION_FILES.map(url => new GLTFLoader().loadAsync(url).catch(err => { console.error(`${url} failed to load`, err); return null; }))).then(gltfs => {
     const base = gltfs[0];
     if (!base) { console.error('host base model failed to load - no host.glb, nothing to show'); return; }
@@ -1519,8 +1519,8 @@ function initStage() {
     const rootMotionScale = hipsBone ? hipsWorldScale.z : host.scale.x; // z is the axis the stride runs along
     // Meshy's exported clip names look like "Armature|Big Wave Hello|baselayer" rather than a bare
     // "Big_Wave_Hello" - pull out the middle segment (the actual action name) and normalize spaces
-    // to underscores to match this game's existing Pascal_Snake_Case action names (Agree_Gesture,
-    // All_Night_Dance, Big_Wave_Hello, Dead, Walking, Idle - all genuine Meshy animation-library
+    // to underscores to match this game's existing Pascal_Snake_Case action names (Victory_Cheer,
+    // Motivational_Cheer, Big_Wave_Hello, Dead, Walking, Idle - all genuine Meshy animation-library
     // names, which is how the original host model's clips came to be named this way too), so
     // hostPlay('Walking') etc and stripRootDrift's own clip.name check keep working unchanged
     // regardless of which rig/animation pipeline produced the asset.
