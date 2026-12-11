@@ -1222,12 +1222,6 @@ function addHostPodium(scene) {
 
   const topper = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.76), new THREE.MeshBasicMaterial({ map: makePodiumTopperTexture(), transparent: true }));
   topper.position.set(cx, lecternY + 0.68, cz + 0.16); scene.add(topper);
-
-  const micMat = new THREE.MeshStandardMaterial({ color: 0x18181c, roughness: 0.4, metalness: 0.7 });
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 1.05, 8), micMat);
-  pole.position.set(cx + 0.88, 0.53, cz + 0.4); scene.add(pole);
-  const micHead = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.1, 4, 8), new THREE.MeshStandardMaterial({ color: 0x0c0c10, roughness: 0.3, metalness: 0.6 }));
-  micHead.rotation.z = Math.PI / 2.2; micHead.position.set(cx + 1.0, 1.03, cz + 0.34); scene.add(micHead);
 }
 // tiered rows of a studio audience behind the stage, standing on stepped risers (like real bleacher
 // seating), with a thin neon edge strip along each step's front lip. Each seat gets one of three
