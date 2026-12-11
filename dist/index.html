@@ -1229,90 +1229,6 @@ function addHostPodium(scene) {
   const micHead = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.1, 4, 8), new THREE.MeshStandardMaterial({ color: 0x0c0c10, roughness: 0.3, metalness: 0.6 }));
   micHead.rotation.z = Math.PI / 2.2; micHead.position.set(cx + 1.0, 1.03, cz + 0.34); scene.add(micHead);
 }
-// a Meshy-generated broadcast camera on a wheeled pedestal, parked in the opposite foreground
-// corner from the host's own podium/mic stand - purely set dressing (it doesn't actually render
-// anything), there to read as "there's a crew filming this" rather than a floating game-show set.
-// Angled to point back toward the stage/host area it's ostensibly covering.
-function addStudioCamera(scene) {
-  new GLTFLoader().loadAsync('/studio-camera.glb').then(gltf => {
-    const cam = gltf.scene;
-    const box = new THREE.Box3().setFromObject(cam);
-    const height = Math.max(0.1, box.max.y - box.min.y);
-    const scale = 1.7 / height; // ~human-eye-height camera body+tripod
-    cam.scale.setScalar(scale);
-    const minY = box.min.y * scale;
-    // mirrors the host podium's placement/depth on the opposite side of the stage (the camera's
-    // horizontal field of view narrows a lot at shallow depth, so a corner position close to the
-    // viewing camera like the podium's own x=-3.8 at z=5.6 is actually near the edge of what's
-    // visible at all - this stays inside that envelope rather than sitting just out of frame)
-    const px = 3.9, pz = 6.4;
-    cam.position.set(px, -minY, pz);
-    // model's rest pose faces +Z (same Meshy export convention as the host/audience models) - yaw it
-    // to point its lens back toward the main dance-floor/host area instead of out at the viewer
-    const [tx, , tz] = [-1.5, 0, 4.5];
-    cam.rotation.y = Math.atan2(tx - px, tz - pz);
-    scene.add(cam);
-  }).catch(err => console.error('studio camera failed to load', err));
-}
-// a Meshy-generated overhead lighting truss with can fixtures, stretched to span the width of the
-// stage above the host - again pure set dressing (the actual illumination still comes from the
-// invisible point/spot lights below), there so the stage reads as lit by a real rig rather than by
-// nothing visible at all.
-function addLightingTruss(scene) {
-  new GLTFLoader().loadAsync('/lighting-truss.glb').then(gltf => {
-    const truss = gltf.scene;
-    const box = new THREE.Box3().setFromObject(truss);
-    const width = Math.max(0.1, box.max.x - box.min.x);
-    const scale = 15 / width; // spans most of the stage's visible width overhead
-    truss.scale.setScalar(scale);
-    const scaledMinX = box.min.x * scale, scaledMaxX = box.max.x * scale;
-    const scaledMaxY = box.max.y * scale;
-    const centerX = (scaledMinX + scaledMaxX) / 2;
-    truss.position.set(-centerX, 8.7 - scaledMaxY, 1.5);
-    scene.add(truss);
-  }).catch(err => console.error('lighting truss failed to load', err));
-}
-// a boom mic dipping into shot from above - the classic "oops, the mic's in frame" sight gag, which
-// reads instantly as "there's a real crew working just out of view" without needing a crew character
-function addBoomMic(scene) {
-  const start = new THREE.Vector3(-6.0, 5.9, 2.0);
-  const end = new THREE.Vector3(-3.8, 4.4, 3.3);
-  const dir = end.clone().sub(start);
-  const len = dir.length();
-  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
-
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x1c1c22, roughness: 0.4, metalness: 0.6 });
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, len, 8), poleMat);
-  pole.position.copy(start).add(dir.clone().multiplyScalar(0.5));
-  pole.quaternion.copy(q);
-  scene.add(pole);
-
-  const windscreenMat = new THREE.MeshStandardMaterial({ color: 0x8a8a8a, roughness: 0.95 });
-  const windscreen = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.55, 6, 10), windscreenMat);
-  windscreen.position.copy(end);
-  windscreen.quaternion.copy(q);
-  scene.add(windscreen);
-}
-// a classic red-bordered "ON AIR" sign, canvas-texture plane in the same self-lit-glow style as the
-// podium's own HOST topper, mounted up on the side wall clear of the marquee/QR-code UI clutter
-function makeOnAirSignTexture() {
-  const w = 420, h = 220;
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#120808'; ctx.fillRect(0, 0, w, h);
-  ctx.strokeStyle = '#ff2d2d'; ctx.lineWidth = 10;
-  ctx.strokeRect(14, 14, w - 28, h - 28);
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = 'bold 86px sans-serif';
-  ctx.fillStyle = '#ff2d2d'; ctx.shadowColor = '#ff2d2d'; ctx.shadowBlur = 22;
-  ctx.fillText('ON AIR', w / 2, h / 2 + 4);
-  return new THREE.CanvasTexture(c);
-}
-function addOnAirSign(scene) {
-  const tex = makeOnAirSignTexture();
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.78), new THREE.MeshBasicMaterial({ map: tex }));
-  sign.position.set(-9.4, 6.0, -5.5); sign.rotation.y = 0.35;
-  scene.add(sign);
-}
 // tiered rows of a studio audience behind the stage, standing on stepped risers (like real bleacher
 // seating), with a thin neon edge strip along each step's front lip. Each seat gets one of three
 // Meshy-generated 3D audience character models (assets/audience-1.glb etc - clapping woman,
@@ -1500,36 +1416,6 @@ function makeFloorTexture() {
   return new THREE.CanvasTexture(c);
 }
 
-// an abstract "LED video wall" look for the main curved backdrop behind the stage - mostly dark
-// bezelled panel cells with a scattered minority lit up in the game's own neon palette, used as both
-// the diffuse map and (doubled as) an emissive map so the lit cells actually glow rather than just
-// being a flat painted pattern, reading as a real broadcast video wall instead of a plain backdrop
-function makeLEDWallTexture() {
-  const w = 2048, h = 768;
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#0a0620'; ctx.fillRect(0, 0, w, h);
-  const cols = 48, rows = 16;
-  const cellW = w / cols, cellH = h / rows;
-  const palette = ['#ff2fd6', '#2fe0ff', '#ffb13f', '#9b5cff', '#4dffb0', '#ffe84d'];
-  for (let r = 0; r < rows; r++) {
-    for (let col = 0; col < cols; col++) {
-      if (Math.random() < 0.16) {
-        ctx.fillStyle = palette[(Math.random() * palette.length) | 0];
-        ctx.globalAlpha = 0.3 + Math.random() * 0.6;
-        ctx.fillRect(col * cellW + 1, r * cellH + 1, cellW - 2, cellH - 2);
-      }
-    }
-  }
-  ctx.globalAlpha = 1;
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 1;
-  for (let col = 0; col <= cols; col++) { ctx.beginPath(); ctx.moveTo(col * cellW, 0); ctx.lineTo(col * cellW, h); ctx.stroke(); }
-  for (let r = 0; r <= rows; r++) { ctx.beginPath(); ctx.moveTo(0, r * cellH); ctx.lineTo(w, r * cellH); ctx.stroke(); }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  return tex;
-}
-
 function initStage() {
   const canvas = $('stage');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
@@ -1543,20 +1429,12 @@ function initStage() {
 
   const floor = new THREE.Mesh(new THREE.CircleGeometry(14, 48), new THREE.MeshStandardMaterial({ map: makeFloorTexture(), roughness: 0.55, metalness: 0.1 }));
   floor.rotation.x = -Math.PI / 2; scene.add(floor);
-  const ledWallTex = makeLEDWallTexture();
-  ledWallTex.repeat.set(3, 1); // tiled a few times around the curved wall for a denser panel grid
-  const back = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 10, 48, 1, true, Math.PI * 0.9, Math.PI * 1.2), new THREE.MeshStandardMaterial({
-    color: 0x3a2868, map: ledWallTex, emissive: 0xffffff, emissiveMap: ledWallTex, emissiveIntensity: 0.9, side: THREE.BackSide, roughness: 0.7,
-  }));
+  const back = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 10, 48, 1, true, Math.PI * 0.9, Math.PI * 1.2), new THREE.MeshStandardMaterial({ color: 0x241050, side: THREE.BackSide, roughness: 0.8 }));
   back.position.y = 5; scene.add(back);
 
   addNeonRings(scene);
   const wallOrbs = addWallDecor(scene);
   addHostPodium(scene);
-  addStudioCamera(scene);
-  addLightingTruss(scene);
-  addBoomMic(scene);
-  addOnAirSign(scene);
   const audience = addAudience(scene);
   const marqueeBulbs = addMarqueeLights(scene);
   const marqueeSignBulbs = addStarburstMarquee(scene);
