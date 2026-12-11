@@ -142,21 +142,35 @@ async function findActionId(search) {
   return list[0].action_id;
 }
 
+// Free (no-credit) lookup so the library can be browsed before spending credits on "animate".
+async function doList(search) {
+  const results = await meshyFetch(`/v1/animations/library?search=${encodeURIComponent(search)}`);
+  const list = Array.isArray(results) ? results : results.items || results.result || [];
+  console.log(`${list.length} match(es) for "${search}":`);
+  for (const a of list.slice(0, 15)) console.log(`  action_id ${a.action_id}: "${a.name}" (${a.category}/${a.sub_category}, ${a.rig_type})`);
+}
+
+// animationSearch may be a bare search term/action_id, or "<search>:<label>" to control the saved
+// file/task-registry name independently of the search text (e.g. "wave hello:Big_Wave_Hello" so the
+// output lands at animations/Big_Wave_Hello.glb, matching a specific in-game action name directly).
 async function doAnimate(name, animationSearch) {
   const tasks = loadTasks();
   const entry = tasks[name];
   if (!entry?.rigTaskId) throw new Error(`no rig task recorded for "${name}" - run "rig" first`);
-  const actionId = await findActionId(animationSearch);
-  console.log(`[${name}] applying action_id ${actionId} ("${animationSearch}") to rig task ${entry.rigTaskId}`);
+  const sepIdx = animationSearch.lastIndexOf(':');
+  const search = sepIdx === -1 ? animationSearch : animationSearch.slice(0, sepIdx);
+  const label = sepIdx === -1 ? animationSearch : animationSearch.slice(sepIdx + 1);
+  const actionId = await findActionId(search);
+  console.log(`[${name}] applying action_id ${actionId} ("${search}") to rig task ${entry.rigTaskId}, saving as "${label}"`);
   const created = await meshyFetch('/v1/animations', {
     method: 'POST',
     body: JSON.stringify({ rig_task_id: entry.rigTaskId, action_id: actionId }),
   });
-  const task = await pollTask(created.result, `[${name}] animate:${animationSearch}`, '/v1/animations');
+  const task = await pollTask(created.result, `[${name}] animate:${search}`, '/v1/animations');
   const glbUrl = task.result?.animation_glb_url;
   if (!glbUrl) { console.log('unexpected task shape:', JSON.stringify(task, null, 2)); throw new Error('could not find animation glb URL in the completed task'); }
   const dir = path.join(OUT_DIR, name, 'animations');
-  const safeName = animationSearch.replace(/[^a-z0-9-]+/gi, '-').toLowerCase();
+  const safeName = label.replace(/[^a-z0-9_-]+/gi, '-');
   await download(glbUrl, path.join(dir, `${safeName}.glb`));
   entry.animationTaskIds = { ...(entry.animationTaskIds || {}), [safeName]: created.result };
   tasks[name] = entry;
@@ -167,11 +181,12 @@ async function doAnimate(name, animationSearch) {
 async function main() {
   if (!MESHY_KEY) throw new Error('MESHY_API_KEY is not set');
   const [, , action, name, ...rest] = process.argv;
-  if (!action || !name) throw new Error('usage: node scripts/meshy-generate.js <preview|refine|rig|animate> <name> [prompt|animation]');
+  if (!action || !name) throw new Error('usage: node scripts/meshy-generate.js <preview|refine|rig|animate|list> <name|search term> [prompt|animation]');
   if (action === 'preview') return doPreview(name, rest.join(' '));
   if (action === 'refine') return doRefine(name);
   if (action === 'rig') return doRig(name);
   if (action === 'animate') return doAnimate(name, rest[0]);
+  if (action === 'list') return doList([name, ...rest].join(' '));
   throw new Error(`unknown action "${action}"`);
 }
 

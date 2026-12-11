@@ -7,10 +7,10 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: 'preview | refine | rig | animate'
+        description: 'preview | refine | rig | animate | list'
         required: true
         type: choice
-        options: [preview, refine, rig, animate]
+        options: [preview, refine, rig, animate, list]
       name:
         description: 'Asset name, e.g. host, audience-1'
         required: true
