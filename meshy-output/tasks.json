@@ -27,5 +27,9 @@
     "prompt": "A single audience member, older man, standing, arms crossed casually smiling, smart-casual shirt, stylized video-game toon-shaded 3D character, simple clean low-poly-friendly style, isolated on plain background",
     "previewTaskId": "01a26253-1567-77e4-b8e0-7a1028d549ee",
     "refineTaskId": "01a2625f-d2cd-73d6-9488-d3d4052bc536"
+  },
+  "studio-camera": {
+    "prompt": "a stylized cartoon television studio broadcast camera mounted on a wheeled pedestal tripod, bold saturated colors, rounded friendly shapes, big lens and viewfinder, glossy game-show aesthetic, white background",
+    "previewTaskId": "01a262b3-f192-7303-9990-c2204a4d50ba"
   }
 }
