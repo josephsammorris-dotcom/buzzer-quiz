@@ -718,9 +718,18 @@ const HOST = { mixer: null, actions: {}, current: null, ready: false, obj: null,
 // than three.js's built-in action.fadeIn()/fadeOut(), which ramp weight linearly - fine for a quick
 // walk-cycle swap, but a straight-line blend between two very different poses (e.g. Idle's neutral
 // stance into a big gesture) reads as a noticeable "snap" partway through. Easing the same smoothstep
-// curve already used for the walk-on tween (see the loop below) makes every clip change, not just
-// that one tween, settle in and out smoothly instead of cutting at a constant rate.
-function hostPlay(name, { loop = false, fadeMs = 600, onDone } = {}) {
+// curve already used for the walk-on tween (see the loop below) makes a compatible pair of clips (the
+// locomotion ones - Idle/Walking - explicitly ask for a longer blend below) settle smoothly instead
+// of cutting at a constant rate.
+//
+// That only helps when the two poses are actually close, though - a linear/eased blend between two
+// UNRELATED full-body gestures (e.g. one arm raised one way crossfading into the other arm raised a
+// different way) averages their joint rotations into a pose neither clip ever strikes - typically
+// both arms half-raised and symmetrically spread, feet drifting off the ground - which reads as its
+// own distracting flailing motion, and reads WORSE the longer the blend runs. There's no clean fix
+// for that short of per-clip blend trees, so the default here stays short: brief enough that viewers
+// see it as a quick beat rather than a held, obviously-wrong pose.
+function hostPlay(name, { loop = false, fadeMs = 120, onDone } = {}) {
   if (!HOST.ready) return;
   const next = HOST.actions[name];
   if (!next) return;
@@ -748,7 +757,7 @@ function hostPlay(name, { loop = false, fadeMs = 600, onDone } = {}) {
   HOST.current = next;
   if (HOST.onFinished) { HOST.mixer.removeEventListener('finished', HOST.onFinished); HOST.onFinished = null; }
   if (!loop) {
-    HOST.onFinished = e => { if (e.action === next) (onDone ? onDone() : hostPlay('Idle', { loop: true, fadeMs: 600 })); };
+    HOST.onFinished = e => { if (e.action === next) (onDone ? onDone() : hostPlay('Idle', { loop: true, fadeMs: 120 })); };
     HOST.mixer.addEventListener('finished', HOST.onFinished);
   }
 }
@@ -911,7 +920,7 @@ function startTick() {
       netSend({ t: 'snap', state });
     } else if (state.phase === 'recap' && Date.now() >= (state._recapUntil || 0)) {
       if (state.roundIndex < state.rounds.length) { E.startRound(state); state._introUntil = Date.now() + 1800; sfx('roundIntro'); netSend({ t: 'snap', state }); }
-      else { state.phase = 'finished'; state.winner = E.byScore(state)[0] || null; sfx('winner'); hostPlay('All_Night_Dance', { loop: true, fadeMs: 600 }); netSend({ t: 'snap', state }); }
+      else { state.phase = 'finished'; state.winner = E.byScore(state)[0] || null; sfx('winner'); hostPlay('All_Night_Dance', { loop: true, fadeMs: 120 }); netSend({ t: 'snap', state }); }
     } else if (state.phase === 'intro' && Date.now() >= (state._introUntil || 0)) {
       E.nextQuestion(state); state._tensionPlayed = false; netSend({ t: 'snap', state });
     }
@@ -1753,7 +1762,7 @@ function initStage() {
       if (!HOST.openingActive || wound) return; wound = true;
       HOST.partying = false; clearExtraConfetti();
       fadeOutAudio(audio, 2500);
-      hostWalkTo(HOST_POS[0], HOST_POS[2], () => { HOST.faceYaw = LOOK_ROOM_YAW; hostPlay('Idle', { loop: true, fadeMs: 600 }); });
+      hostWalkTo(HOST_POS[0], HOST_POS[2], () => { HOST.faceYaw = LOOK_ROOM_YAW; hostPlay('Idle', { loop: true, fadeMs: 500 }); });
       HOST.openingActive = false;
     };
     audio.addEventListener('timeupdate', () => {
