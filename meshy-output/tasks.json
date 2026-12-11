@@ -5,7 +5,8 @@
     "refineTaskId": "01a26259-c5a2-7515-8dda-87f5001f7570",
     "rigTaskId": "01a2625d-0b00-7411-9b3d-964636306101",
     "animationTaskIds": {
-      "idle": "01a2625d-aa47-7042-9fd3-f2caa78c64de"
+      "idle": "01a2625d-aa47-7042-9fd3-f2caa78c64de",
+      "Walking": "01a2627c-aef0-717a-96bb-6d5bd517aa8d"
     }
   },
   "audience-1": {
