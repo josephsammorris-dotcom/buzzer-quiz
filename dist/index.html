@@ -416,33 +416,63 @@
     return a;
   }
 
+  // The local fallback banks have no `id` column to key off, but the exclusion mechanism below (see
+  // `excludeIds` on fetchQuestions/fetchVideoQuestions/fetchGeoQuestions) needs one, so each bank gets
+  // stable synthetic ids here - negative, and offset per bank, so they can never collide with a real
+  // Supabase bigserial id (always positive) or with each other.
+  function withFallbackIds(bank, offset) { return bank.map((q, i) => Object.assign({ id: -(offset + i + 1) }, q)); }
+  const FALLBACK_IDED = withFallbackIds(FALLBACK, 0);
+  const FALLBACK_VIDEO_IDED = withFallbackIds(FALLBACK_VIDEO, 100000);
+  const FALLBACK_GEO_IDED = withFallbackIds(FALLBACK_GEO, 200000);
+
+  // A single game calls fetchQuestions/fetchVideoQuestions/fetchGeoQuestions once per round, one round
+  // after another (see tvStart), passing forward the ids every earlier round in that same game already
+  // drew as `excludeIds` - this list is what keeps e.g. Point Builder and Fastest Finger from drawing the
+  // exact same General Knowledge question in one game (see the comment on `perCat` below for why that
+  // could otherwise happen).
+  function excludeClause(excludeIds) { return (excludeIds && excludeIds.length) ? `&id=not.in.(${excludeIds.join(',')})` : ''; }
+
   // Fetches a batch from Supabase (least-recently-used first, per category), falling back to the local
   // bank on any error or if no Supabase URL/key is configured. `supa` = { url, anonKey } or null.
-  async function fetchQuestions(supa, count, rng) {
+  //
+  // `perCat` used to be just `ceil(count / CATEGORIES.length)`, which for every round in this game (all
+  // <=10 questions, same as the category count) came out to exactly 1 - i.e. "the single least-recently-
+  // used row in this category". Since last_used_at only gets updated once per game (after every round's
+  // question set has already been assembled - see tvStart), that made every round within one game ask
+  // Supabase the same question ("what's the oldest-unused General Knowledge row?") and get back the same
+  // answer, so the same handful of text questions kept turning up in round after round, and the pool barely
+  // advanced game to game either. Pulling a wider window per category and excluding ids already drawn by an
+  // earlier round this game (via `excludeIds`) fixes both: there's now room for different rounds to land on
+  // different rows even before last_used_at is updated.
+  async function fetchQuestions(supa, count, rng, excludeIds) {
     if (supa && supa.url && supa.anonKey) {
       try {
-        const perCat = Math.max(1, Math.ceil(count / CATEGORIES.length));
-        const all = [];
-        for (const cat of CATEGORIES) {
-          const url = `${supa.url}/rest/v1/questions?category=eq.${encodeURIComponent(cat)}&order=last_used_at.asc.nullsfirst&limit=${perCat}`;
+        const perCat = Math.max(3, Math.ceil(count / CATEGORIES.length) * 3);
+        const exclude = excludeClause(excludeIds);
+        const lists = await Promise.all(CATEGORIES.map(async cat => {
+          const url = `${supa.url}/rest/v1/questions?category=eq.${encodeURIComponent(cat)}${exclude}&order=last_used_at.asc.nullsfirst&limit=${perCat}`;
           const res = await fetch(url, { headers: { apikey: supa.anonKey, Authorization: 'Bearer ' + supa.anonKey } });
-          if (!res.ok) continue;
+          if (!res.ok) return [];
           const rows = await res.json();
-          for (const r of rows) all.push({ id: r.id, category: r.category, question: r.question, answers: r.answers, correctIndex: r.correct_index, value: r.value || null, imageQuery: r.image_query || null });
-        }
+          return rows.map(r => ({ id: r.id, category: r.category, question: r.question, answers: r.answers, correctIndex: r.correct_index, value: r.value || null, imageQuery: r.image_query || null }));
+        }));
+        const all = lists.flat();
         if (all.length) return shuffle(rng, all).slice(0, count);
       } catch (e) { /* fall through to local bank */ }
     }
-    return shuffle(rng, FALLBACK).slice(0, count).map(q => Object.assign({}, q));
+    const excluded = excludeIds && excludeIds.length ? new Set(excludeIds) : null;
+    const pool = excluded ? FALLBACK_IDED.filter(q => !excluded.has(q.id)) : FALLBACK_IDED;
+    return shuffle(rng, pool).slice(0, count).map(q => Object.assign({}, q));
   }
 
   // Same idea as fetchQuestions, but for the video round: pulls only rows that actually have a video_id set,
   // least-recently-used first. Not spread per-category (video questions are naturally sparser than text
   // trivia, and forcing a per-category split would just starve the round when few categories have one yet).
-  async function fetchVideoQuestions(supa, count, rng) {
+  async function fetchVideoQuestions(supa, count, rng, excludeIds) {
     if (supa && supa.url && supa.anonKey) {
       try {
-        const url = `${supa.url}/rest/v1/questions?video_id=not.is.null&order=last_used_at.asc.nullsfirst&limit=${count * 3}`;
+        const exclude = excludeClause(excludeIds);
+        const url = `${supa.url}/rest/v1/questions?video_id=not.is.null${exclude}&order=last_used_at.asc.nullsfirst&limit=${count * 3}`;
         const res = await fetch(url, { headers: { apikey: supa.anonKey, Authorization: 'Bearer ' + supa.anonKey } });
         if (res.ok) {
           const rows = await res.json();
@@ -453,15 +483,18 @@
         }
       } catch (e) { /* fall through to local bank */ }
     }
-    return shuffle(rng, FALLBACK_VIDEO).slice(0, count).map(q => Object.assign({}, q));
+    const excluded = excludeIds && excludeIds.length ? new Set(excludeIds) : null;
+    const pool = excluded ? FALLBACK_VIDEO_IDED.filter(q => !excluded.has(q.id)) : FALLBACK_VIDEO_IDED;
+    return shuffle(rng, pool).slice(0, count).map(q => Object.assign({}, q));
   }
 
   // Same idea again, for the geography round: pulls only rows with a geo_country_iso set, least-recently-used
   // first. Not spread per-category, same reasoning as fetchVideoQuestions.
-  async function fetchGeoQuestions(supa, count, rng) {
+  async function fetchGeoQuestions(supa, count, rng, excludeIds) {
     if (supa && supa.url && supa.anonKey) {
       try {
-        const url = `${supa.url}/rest/v1/questions?geo_country_iso=not.is.null&order=last_used_at.asc.nullsfirst&limit=${count * 3}`;
+        const exclude = excludeClause(excludeIds);
+        const url = `${supa.url}/rest/v1/questions?geo_country_iso=not.is.null${exclude}&order=last_used_at.asc.nullsfirst&limit=${count * 3}`;
         const res = await fetch(url, { headers: { apikey: supa.anonKey, Authorization: 'Bearer ' + supa.anonKey } });
         if (res.ok) {
           const rows = await res.json();
@@ -472,7 +505,9 @@
         }
       } catch (e) { /* fall through to local bank */ }
     }
-    return shuffle(rng, FALLBACK_GEO).slice(0, count).map(q => Object.assign({}, q));
+    const excluded = excludeIds && excludeIds.length ? new Set(excludeIds) : null;
+    const pool = excluded ? FALLBACK_GEO_IDED.filter(q => !excluded.has(q.id)) : FALLBACK_GEO_IDED;
+    return shuffle(rng, pool).slice(0, count).map(q => Object.assign({}, q));
   }
 
   // Tells Supabase which questions were just used, so `last_used_at` keeps the pool from repeating —
@@ -852,13 +887,13 @@ function setPhonePhoto(id, photo) {
 // a normal game is unaffected unless the host deliberately unchecks something. Order here is always the
 // order rounds are played in, regardless of click order.
 const ROUND_DEFS = [
-  { type: 'pointBuilder', label: 'Point Builder', fetch: rng => Q.fetchQuestions(SUPA, 6, rng) },
-  { type: 'fastestFinger', label: 'Fastest Finger', fetch: rng => Q.fetchQuestions(SUPA, 5, rng) },
-  { type: 'stealOrShare', label: 'Steal or Share', fetch: rng => Q.fetchQuestions(SUPA, 5, rng) },
-  { type: 'videoRound', label: 'Roll the Clip', fetch: rng => Q.fetchVideoQuestions(SUPA, 5, rng) },
-  { type: 'geoRound', label: 'Where In The World', fetch: rng => Q.fetchGeoQuestions(SUPA, 5, rng) },
-  { type: 'lastPlace', label: 'Last Place Takes the Hit', fetch: rng => Q.fetchQuestions(SUPA, 5, rng) },
-  { type: 'bigPoints', label: 'Big Points', fetch: rng => Q.fetchQuestions(SUPA, 3, rng).then(qs => qs.map(q => Object.assign({ value: 1000 }, q))) }
+  { type: 'pointBuilder', label: 'Point Builder', fetch: (rng, excludeIds) => Q.fetchQuestions(SUPA, 6, rng, excludeIds) },
+  { type: 'fastestFinger', label: 'Fastest Finger', fetch: (rng, excludeIds) => Q.fetchQuestions(SUPA, 5, rng, excludeIds) },
+  { type: 'stealOrShare', label: 'Steal or Share', fetch: (rng, excludeIds) => Q.fetchQuestions(SUPA, 5, rng, excludeIds) },
+  { type: 'videoRound', label: 'Roll the Clip', fetch: (rng, excludeIds) => Q.fetchVideoQuestions(SUPA, 5, rng, excludeIds) },
+  { type: 'geoRound', label: 'Where In The World', fetch: (rng, excludeIds) => Q.fetchGeoQuestions(SUPA, 5, rng, excludeIds) },
+  { type: 'lastPlace', label: 'Last Place Takes the Hit', fetch: (rng, excludeIds) => Q.fetchQuestions(SUPA, 5, rng, excludeIds) },
+  { type: 'bigPoints', label: 'Big Points', fetch: (rng, excludeIds) => Q.fetchQuestions(SUPA, 3, rng, excludeIds).then(qs => qs.map(q => Object.assign({ value: 1000 }, q))) }
 ];
 function renderRoundPicker() {
   let saved; try { saved = JSON.parse(lsGet('quizRoundPicks') || 'null'); } catch (e) { saved = null; }
@@ -889,10 +924,22 @@ async function tvStart() {
   $('lobbyNote').textContent = 'Fetching questions…';
   const rng = mulberry(Date.now());
   const picked = ROUND_DEFS.filter(r => selectedRoundTypes().includes(r.type));
-  const questionSets = await Promise.all(picked.map(r => r.fetch(rng)));
+  // Fetched one round at a time (not Promise.all) rather than all at once, passing forward the ids every
+  // earlier round already drew as `excludeIds` - last_used_at only gets updated once, after every round's
+  // questions are in hand (see markUsed below), so concurrent fetches would all ask Supabase for the same
+  // "least-recently-used row per category" and get the exact same question back in multiple rounds of the
+  // same game (see the long comment on fetchQuestions in questions.js for how this was found).
+  const usedIds = [];
+  const questionSets = [];
+  for (const r of picked) {
+    const qs = await r.fetch(rng, usedIds);
+    questionSets.push(qs);
+    for (const q of qs) if (q.id != null) usedIds.push(q.id);
+  }
   // Fire-and-forget: tell Supabase which questions this game is using so they sink to the back of the
-  // least-recently-used queue and the next game doesn't fetch the same ones again.
-  Q.markUsed(SUPA, questionSets.flat().map(q => q.id).filter(id => id != null));
+  // least-recently-used queue and the next game doesn't fetch the same ones again. Ids <= 0 are the local
+  // fallback bank's synthetic ids (see questions.js) and don't correspond to real Supabase rows.
+  Q.markUsed(SUPA, questionSets.flat().map(q => q.id).filter(id => id != null && id > 0));
   const rounds = picked.map((r, i) => ({ type: r.type, questions: questionSets[i] }));
   state = E.createGame({ players: seats.map(s => ({ name: s.name, phone: s.phone, photo: s.photo })), rounds });
   NET.started = true;

@@ -535,13 +535,13 @@ function setPhonePhoto(id, photo) {
 // a normal game is unaffected unless the host deliberately unchecks something. Order here is always the
 // order rounds are played in, regardless of click order.
 const ROUND_DEFS = [
-  { type: 'pointBuilder', label: 'Point Builder', fetch: rng => Q.fetchQuestions(SUPA, 6, rng) },
-  { type: 'fastestFinger', label: 'Fastest Finger', fetch: rng => Q.fetchQuestions(SUPA, 5, rng) },
-  { type: 'stealOrShare', label: 'Steal or Share', fetch: rng => Q.fetchQuestions(SUPA, 5, rng) },
-  { type: 'videoRound', label: 'Roll the Clip', fetch: rng => Q.fetchVideoQuestions(SUPA, 5, rng) },
-  { type: 'geoRound', label: 'Where In The World', fetch: rng => Q.fetchGeoQuestions(SUPA, 5, rng) },
-  { type: 'lastPlace', label: 'Last Place Takes the Hit', fetch: rng => Q.fetchQuestions(SUPA, 5, rng) },
-  { type: 'bigPoints', label: 'Big Points', fetch: rng => Q.fetchQuestions(SUPA, 3, rng).then(qs => qs.map(q => Object.assign({ value: 1000 }, q))) }
+  { type: 'pointBuilder', label: 'Point Builder', fetch: (rng, excludeIds) => Q.fetchQuestions(SUPA, 6, rng, excludeIds) },
+  { type: 'fastestFinger', label: 'Fastest Finger', fetch: (rng, excludeIds) => Q.fetchQuestions(SUPA, 5, rng, excludeIds) },
+  { type: 'stealOrShare', label: 'Steal or Share', fetch: (rng, excludeIds) => Q.fetchQuestions(SUPA, 5, rng, excludeIds) },
+  { type: 'videoRound', label: 'Roll the Clip', fetch: (rng, excludeIds) => Q.fetchVideoQuestions(SUPA, 5, rng, excludeIds) },
+  { type: 'geoRound', label: 'Where In The World', fetch: (rng, excludeIds) => Q.fetchGeoQuestions(SUPA, 5, rng, excludeIds) },
+  { type: 'lastPlace', label: 'Last Place Takes the Hit', fetch: (rng, excludeIds) => Q.fetchQuestions(SUPA, 5, rng, excludeIds) },
+  { type: 'bigPoints', label: 'Big Points', fetch: (rng, excludeIds) => Q.fetchQuestions(SUPA, 3, rng, excludeIds).then(qs => qs.map(q => Object.assign({ value: 1000 }, q))) }
 ];
 function renderRoundPicker() {
   let saved; try { saved = JSON.parse(lsGet('quizRoundPicks') || 'null'); } catch (e) { saved = null; }
@@ -572,10 +572,22 @@ async function tvStart() {
   $('lobbyNote').textContent = 'Fetching questions…';
   const rng = mulberry(Date.now());
   const picked = ROUND_DEFS.filter(r => selectedRoundTypes().includes(r.type));
-  const questionSets = await Promise.all(picked.map(r => r.fetch(rng)));
+  // Fetched one round at a time (not Promise.all) rather than all at once, passing forward the ids every
+  // earlier round already drew as `excludeIds` - last_used_at only gets updated once, after every round's
+  // questions are in hand (see markUsed below), so concurrent fetches would all ask Supabase for the same
+  // "least-recently-used row per category" and get the exact same question back in multiple rounds of the
+  // same game (see the long comment on fetchQuestions in questions.js for how this was found).
+  const usedIds = [];
+  const questionSets = [];
+  for (const r of picked) {
+    const qs = await r.fetch(rng, usedIds);
+    questionSets.push(qs);
+    for (const q of qs) if (q.id != null) usedIds.push(q.id);
+  }
   // Fire-and-forget: tell Supabase which questions this game is using so they sink to the back of the
-  // least-recently-used queue and the next game doesn't fetch the same ones again.
-  Q.markUsed(SUPA, questionSets.flat().map(q => q.id).filter(id => id != null));
+  // least-recently-used queue and the next game doesn't fetch the same ones again. Ids <= 0 are the local
+  // fallback bank's synthetic ids (see questions.js) and don't correspond to real Supabase rows.
+  Q.markUsed(SUPA, questionSets.flat().map(q => q.id).filter(id => id != null && id > 0));
   const rounds = picked.map((r, i) => ({ type: r.type, questions: questionSets[i] }));
   state = E.createGame({ players: seats.map(s => ({ name: s.name, phone: s.phone, photo: s.photo })), rounds });
   NET.started = true;
