@@ -2,7 +2,8 @@
 
 A browser party quiz in the spirit of *Buzz!* (PlayStation 2) — multiple-choice rounds, a wagering finale, and
 a running leaderboard — but played on a TV with everyone's own phone standing in for the wired buzzer
-controllers the original shipped with. Built with three.js and plain JavaScript, same shape as the Hotel game.
+controllers the original shipped with. Built with three.js and plain JavaScript. The TV is a
+full 3D studio with a host, a live audience and a contestant for every player.
 
 ## Playing
 
@@ -44,40 +45,43 @@ more added since:
 A full match runs all seven in sequence. Adding another round means one more `type` in
 `revealQuestion()`/`legalAction()` in `src/engine.js`, not a rewrite.
 
-**Known limitation:** each round currently fetches its own batch of questions independently, so the same
-question can occasionally appear in two different rounds within one match until the question pool is a lot
-bigger than the ~20-question starter bank.
-
 ## Project layout
 
 | Path | What it is |
 | --- | --- |
 | `src/engine.js` | The rules: host-authoritative game state machine (no graphics) |
 | `src/questions.js` | Question supply: Supabase first, a small local fallback bank if it's not configured |
-| `src/game.template.html` | The page: TV/phone UI, three.js stage, networking |
+| `src/index.html`, `src/styles.css` | The page and all on-screen graphics (TV and phone) |
+| `src/main.js` | Networking, the running order of a show, TV graphics, phone controller |
+| `src/globe.js` | The spinning globe for the geography round |
+| `src/stage/` | The 3D studio, only downloaded by the TV: `index.js` (camera direction and cues), `set.js`, `lights.js`, `ledwall.js`, `floor.js`, `people.js`, `crowd.js`, `fx.js` |
+| `scripts/people/` | How the character and animation files were converted from Microsoft Rocketbox |
+| `assets/licenses.txt` | Credits and licences for third-party work |
 | `src/worker.js` | Cloudflare Worker: serves the game and runs the TV-to-phones relay |
 | `assets/world-countries.json` | Label-free world borders (Natural Earth, via `world-atlas`) with a precomputed centroid + bbox per country, used by the geography round |
 | `supabase/schema.sql` | The `questions` table (run once against the Supabase project) |
 | `scripts/generate-questions.js` | Generates new questions with Claude, skips near-duplicates, inserts into Supabase |
 | `.github/workflows/generate-questions.yml` | Runs the generator hourly (and on demand) |
-| `build.py` | Inlines everything into `dist/index.html` |
+| `build.mjs` | Bundles everything into `dist/` |
 | `tests/tests.js` | Rules tests |
 
 ## Building and testing
 
-Needs Python 3 and Node.js.
+Needs Node.js.
 
 ```sh
-python3 build.py     # writes dist/index.html
-node tests/tests.js  # rules tests
+npm install
+npm run build   # writes dist/, which is committed because Cloudflare serves it directly
+npm test
 ```
 
-Or with npm: `npm run build`, `npm test`.
+**Graphics quality** adjusts itself: it starts on High and steps down if the computer can't keep up. Force a
+level by adding `&q=ultra`, `high`, `medium`, `low` or `potato` to the `?tv` address. `&skip` skips the opening titles.
 
 ## Question pool (Supabase)
 
 1. Run `supabase/schema.sql` once against your Supabase project (SQL editor, or `supabase db push`).
-2. In `src/game.template.html`, set `SUPA.url` and `SUPA.anonKey` to your project's URL and anon key (both
+2. In `src/main.js`, set `SUPA.url` and `SUPA.anonKey` to your project's URL and anon key (both
    are safe to ship client-side — the table's Row Level Security only lets the anon key read questions and
    mark them used, never insert).
 3. Add three **repository secrets** (Settings → Secrets and variables → Actions) so the generation workflow
@@ -134,29 +138,16 @@ already-chosen country. `QUESTIONS_PER_GEO` (repo variable, default 5) controls 
 questions get generated per run. The round still plays without any Supabase setup, using the 8 fixed
 fallback countries in `src/questions.js`.
 
-## 3D assets (Meshy AI)
+## Characters
 
-The host character and stage props are 3D models (`assets/*.glb`) rendered in the three.js scene. New
-models are generated with [Meshy AI](https://www.meshy.ai/)'s API, driven by `scripts/meshy-generate.js`
-via the **"Generate 3D assets (Meshy AI)"** workflow (Actions tab → Run workflow, manual only — these are
-one-off art jobs, not a recurring top-up).
+The host, the 12 contestants, the audience and all their motion-captured animations come from the
+[Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox) (MIT licence), converted
+to compact GLB files by the scripts in `scripts/people/`. To add a contestant: convert one more Rocketbox avatar,
+add it to `CAST` in `src/stage/people.js`, add its portrait as `assets/img/c<n>.webp`, and raise `CAST_N` in
+`src/main.js`.
 
-Needs one repository secret: `MESHY_API_KEY` (from your Meshy account's API settings).
-
-The pipeline has four stages, each a separate workflow run against a shared `name` (e.g. `host`,
-`audience-1`) so later stages can find earlier ones via `meshy-output/tasks.json`:
-
-1. **preview** — cheap untextured Text-to-3D draft from a prompt; downloads a thumbnail to
-   `meshy-output/<name>/preview.png` to review before spending credits further.
-2. **refine** — generates the final textured mesh from an approved preview.
-3. **rig** — adds a skeleton so the model can be animated (biped only, for characters).
-4. **animate** — applies a stock animation from Meshy's library (searched by keyword, e.g. "idle") to the
-   rigged model.
-
-Thumbnails and the task registry are committed back to the repo by the workflow; the (multi-MB) `.glb`
-files at each stage are attached to that workflow run as a downloadable build artifact instead, to avoid
-bloating repo history. Once a result is approved, its `.glb` is pulled out of the workflow artifact and
-copied into `assets/` for the game to actually use.
+`scripts/meshy-generate.js` and its workflow (used for the previous host and audience) are still here for
+one-off props, but nothing in the game currently depends on them.
 
 ## Hosting
 

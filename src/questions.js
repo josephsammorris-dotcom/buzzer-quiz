@@ -84,6 +84,9 @@
   // could otherwise happen).
   function excludeClause(excludeIds) { return (excludeIds && excludeIds.length) ? `&id=not.in.(${excludeIds.join(',')})` : ''; }
 
+  // Clip and map questions make no sense without their clip or map ("Which country is pinned?"), so the text
+  // rounds explicitly skip rows that carry one.
+  //
   // Fetches a batch from Supabase (least-recently-used first, per category), falling back to the local
   // bank on any error or if no Supabase URL/key is configured. `supa` = { url, anonKey } or null.
   //
@@ -102,7 +105,7 @@
         const perCat = Math.max(3, Math.ceil(count / CATEGORIES.length) * 3);
         const exclude = excludeClause(excludeIds);
         const lists = await Promise.all(CATEGORIES.map(async cat => {
-          const url = `${supa.url}/rest/v1/questions?category=eq.${encodeURIComponent(cat)}${exclude}&order=last_used_at.asc.nullsfirst&limit=${perCat}`;
+          const url = `${supa.url}/rest/v1/questions?category=eq.${encodeURIComponent(cat)}&video_id=is.null&geo_country_iso=is.null${exclude}&order=last_used_at.asc.nullsfirst&limit=${perCat}`;
           const res = await fetch(url, { headers: { apikey: supa.anonKey, Authorization: 'Bearer ' + supa.anonKey } });
           if (!res.ok) return [];
           const rows = await res.json();

@@ -1,0 +1,16 @@
+import {NodeIO,Document} from '@gltf-transform/core'; import {ALL_EXTENSIONS} from '@gltf-transform/extensions';
+import {resample,meshopt,unpartition,prune} from '@gltf-transform/functions'; import {MeshoptEncoder,MeshoptSimplifier} from 'meshoptimizer'; import fs from 'fs';
+await MeshoptEncoder.ready; const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.encoder':MeshoptEncoder});
+const sets={m:[['idle','m_idle_neutral_01'],['idle2','m_idle_breathe_02'],['think','m_gestic_listen_neutral_02',0,12.2],['cheerA','m_cheer_02',.3,8.2],['cheerB','m_cheer_04'],['cheerC','m_cheer_05'],['cheerD','m_cheer_03'],['clap','m_claphands_02',.9,11.4],['sad','m_gestic_listen_sad_01',3,12],['shrug','m_gestic_shrug_02',.7,3.3],['danceA','m_dancing_cool',.8,15],['danceB','m_dancing_silly',.8,13],['talkA','m_gestic_talk_excited_01',.4,13],['talkB','m_gestic_talk_self_assured_01',.5,12],['presL','m_gestic_presentation_left_01',.6,10],['presR','m_gestic_presentation_right_01',.8,11.5],['wave','m_wave_02'],['waveB','m_wave_01'],['walk','m_walk_cool_01']],
+f:[['idle','f_idle_neutral_01'],['idle2','f_idle_breathe_02'],['think','f_gestic_listen_neutral_02',0,12.2],['cheerA','f_cheer_02',.4,8],['cheerB','f_cheer_04',1,6],['cheerC','f_cheer_05'],['cheerD','f_cheer_01',.5,8],['clap','f_claphands_02',.9,11.5],['sad','f_gestic_listen_sad_01',3,12],['shrug','f_gestic_shrug_02',.7,3.6],['danceA','f_dancing_cool',.8,14],['danceB','f_dancing_affective',.8,14],['wave','f_wave_02'],['walk','f_walk_cool_01']]};
+for(const [sex,list] of Object.entries(sets)){
+ const out=new Document(); const buf=out.createBuffer(); const sc=out.createScene('s'); const nodes=new Map();
+ for(const [name,src,t0=0,t1=1e9] of list){ const d=await io.read(`an/${src}.glb`); const a=d.getRoot().listAnimations()[0]; const na=out.createAnimation(name); let end=0;
+  for(const ch of a.listChannels()){ const n=ch.getTargetNode(); const nm=n.getName(), path=ch.getTargetPath(); if(/Nub|Footsteps|Motion/.test(nm))continue; if(path==='scale')continue; if(path==='translation'&&nm!=='Bip01'&&nm!=='Bip01 Pelvis')continue; if(path==='translation'&&nm!=='Bip01')continue;
+   if(!nodes.has(nm)){const k=out.createNode(nm);sc.addChild(k);nodes.set(nm,k)}
+   const T=ch.getSampler().getInput().getArray(),V=ch.getSampler().getOutput().getArray(),w=path==='rotation'?4:3; const idx=[];T.forEach((t,i)=>{if(t>=t0-1e-3&&t<=t1+1e-3)idx.push(i)}); if(!idx.length)idx.push(0);
+   const TT=new Float32Array(idx.map(i=>T[i]-T[idx[0]])),VV=new Float32Array(idx.length*w); idx.forEach((i,j)=>{for(let c=0;c<w;c++)VV[j*w+c]=V[i*w+c]}); end=Math.max(end,TT.at(-1));
+   const s=out.createAnimationSampler().setInput(out.createAccessor().setType('SCALAR').setArray(TT).setBuffer(buf)).setOutput(out.createAccessor().setType(w===4?'VEC4':'VEC3').setArray(VV).setBuffer(buf)).setInterpolation('LINEAR');
+   na.addSampler(s).addChannel(out.createAnimationChannel().setSampler(s).setTargetNode(nodes.get(nm)).setTargetPath(path)); }
+  console.log(sex,name,end.toFixed(1)); }
+ await out.transform(resample({tolerance:6e-4}),meshopt({encoder:MeshoptEncoder,level:'medium'})); await io.write(`out/anims-${sex}.glb`,out); console.log((fs.statSync(`out/anims-${sex}.glb`).size/1e6).toFixed(2)+'MB'); }

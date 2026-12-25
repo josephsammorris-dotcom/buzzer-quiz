@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#07060f">
+<meta name="description" content="A party quiz show for your TV, with everyone's phone as a buzzer.">
+<title>Buzzing! The big night quiz</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2307060f'/><ellipse cx='16' cy='22' rx='12' ry='4.5' fill='%23ffb02e'/><path d='M6 21a10 10 0 0 1 20 0q-10 4-20 0' fill='%23e0182a'/></svg>">
+<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+<body>
+<canvas id="stage" class="hidden" aria-hidden="true"></canvas>
+
+<main id="splash" class="screen">
+  <div class="splashIn">
+    <h1>Your living room. Prime time.</h1>
+    <p class="tag">Buzzing! is a quiz show for one big screen and up to eight phones.</p>
+    <button id="btnTv" class="cta">Host on this screen</button>
+    <form id="joinCard" class="joinCard">
+      <label for="joinCodeInput">Joining on a phone?</label>
+      <div class="joinRow"><input type="text" id="joinCodeInput" maxlength="8" placeholder="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false"><button id="joinGo" class="ghost">Join</button></div>
+    </form>
+  </div>
+</main>
+
+<div id="loading" class="screen hidden"><div class="logo"><span data-t="Buzzing!">Buzzing!</span></div><div class="loadBar"><i id="loadFill"></i></div><p>Setting up the studio</p></div>
+
+<section id="tvLobby" class="tv hidden">
+  <div class="lobbyPanel">
+    <h1>Join on your phone</h1>
+    <p>Point your camera at the code</p>
+    <div class="qr" id="lobbyQR"></div>
+    <div class="codeRow"><span>or go to <b id="lobbyUrl"></b></span><strong id="lobbyCode"></strong></div>
+    <div class="seats" id="lobbySeats"></div>
+    <button id="startBtn" class="cta" disabled>Start the show</button>
+    <p id="lobbyNote" class="note"></p>
+    <details id="roundPicker"><summary>Choose rounds</summary><div id="roundPickerList"></div></details>
+  </div>
+</section>
+
+<section id="tvGame" class="tv hidden">
+  <div id="introCard" class="lower hidden"><b id="introTitle"></b><span id="introHow"></span></div>
+  <div id="qPanel" class="qPanel hidden">
+    <div id="qStar"></div><header><span class="chip" id="qRound"></span><span class="qCat" id="qCat"></span><span class="chip" id="qCount"></span></header>
+    <div class="qBody"><div class="media hidden" id="media"><img id="qImgPic" alt=""><iframe id="qVideoFrame" title="Video clip" allow="autoplay; encrypted-media"></iframe><canvas id="qMap" width="840" height="560"></canvas><i class="pin" id="qPin"></i></div><h2 id="qText"></h2></div>
+    <div class="answers" id="qAnswers"></div>
+    <div class="timer"><i id="qBar"></i><b id="qNum"></b></div>
+  </div>
+  <div id="recapCard" class="board right hidden"><h2>Leaderboard</h2><ol id="recapList"></ol></div>
+  <div id="finishedCard" class="board left hidden"><h2>Final standings</h2><ol id="finishedList"></ol><button id="againBtn" class="cta">Play again</button></div>
+</section>
+<div id="tvTools" class="hidden"><button id="fsBtn" title="Full screen" aria-label="Full screen">⛶</button></div>
+<button id="soundHint" class="hidden">Click for sound</button>
+
+<section id="phoneLobby" class="phone hidden">
+  <div class="phoneIn">
+    <div class="phoneTop"><div class="logo small"><span data-t="Buzzing!">Buzzing!</span></div><span class="chip">Room <b id="phoneCode"></b></span></div>
+    <label class="fld" for="phoneName">Your name</label>
+    <div class="nameRow"><button id="pPic" class="pPic" type="button" aria-label="Take a photo"></button><input type="text" id="phoneName" maxlength="16" placeholder="Name" autocomplete="off"></div>
+    <button class="link hidden" id="unsnap" type="button">Remove photo</button>
+    <input type="file" id="pFile" accept="image/*" capture="user" hidden>
+    <span class="fld">Choose your contestant</span>
+    <div class="castGrid" id="castGrid"></div>
+  </div>
+  <div class="phoneFoot"><p id="phoneNote"></p><button id="phoneJoin" class="cta">Join the show</button></div>
+</section>
+
+<section id="phoneGame" class="phone hidden">
+  <header class="pBar"><img id="meFace" alt=""><div><b id="meName"></b><span id="mePos"></span></div><strong id="meScore"></strong></header>
+  <div id="pMid"></div>
+</section>
+<div id="netBar" class="hidden" role="status"></div>
+<script type="module" src="game.js"></script>
+</body>
+</html>

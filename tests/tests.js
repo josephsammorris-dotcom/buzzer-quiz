@@ -131,6 +131,18 @@ function question(correct) {
     await Q.markUsed(null, [1]);
     ok('markUsed is a no-op with no supabase config', calls.length === 0);
 
+    // text rounds must never be handed a clip or map question, whose wording makes no sense without its media,
+    // nor a question an earlier round in the same game already used
+    calls.length = 0;
+    global.fetch = async url => { calls.push({ url }); return { ok: true, json: async () => [] }; };
+    await Q.fetchQuestions({ url: 'https://example.supabase.co', anonKey: 'anon-key' }, 6, Math.random, [11, 12]);
+    ok('text questions exclude video and map rows', calls.length > 0 && calls.every(c => /video_id=is\.null/.test(c.url) && /geo_country_iso=is\.null/.test(c.url)));
+    ok('text questions exclude ids already used this game', calls.every(c => /id=not\.in\.\(11,12\)/.test(c.url)));
+    global.fetch = async () => { throw new Error('offline'); };
+    const seen = []; for (let i = 0; i < 3; i++) (await Q.fetchQuestions({ url: 'x', anonKey: 'y' }, 6, Math.random, seen)).forEach(q => seen.push(q.id));
+    ok('offline fallback never repeats a question within a game', seen.length === 18 && new Set(seen).size === 18);
+    ok('createGame carries each player\'s chosen contestant', E.createGame({ players: [{ name: 'A', char: 7 }, { name: 'B' }], rounds: [{ type: 'pointBuilder', questions: [] }] }).players.map(p => p.char).join() === '7,0');
+
     global.fetch = realFetch;
     console.log(`${passed} passed, ${failed} failed`);
     process.exit(failed ? 1 : 0);
