@@ -4,8 +4,9 @@ let dataP = null;
 const load = () => dataP || (dataP = fetch('world-countries.json').then(r => r.json()).catch(() => { dataP = null; return { features: [] }; }));
 let token = 0;
 export function stopGlobe() { token++; }
-export async function showGlobe(cv, pin, iso) {
-  const my = ++token, x = cv.getContext('2d'), W = cv.width, H = cv.height, rad = Math.PI / 180; pin.classList.remove('on');
+// onFrame is called after every repaint so the wall can pick up the new picture
+export async function showGlobe(cv, iso, onFrame) {
+  const my = ++token, x = cv.getContext('2d'), W = cv.width, H = cv.height, rad = Math.PI / 180;
   const feats = (await load()).features; if (my !== token) return true; const target = feats.find(f => f.properties.iso === iso); if (!target) return false;
   const [lon1, lat1] = target.properties.centroid, b = target.properties.bbox, size = Math.max((b[2] - b[0]) * Math.cos(lat1 * rad), b[3] - b[1], 5);
   const R0 = H * .44, R1 = Math.min(H * 7, Math.max(H * .62, H * .42 / Math.sin(Math.min(80, size * 1.15) * rad))), lon0 = lon1 - 170, lat0 = 18, polys = feats.map(f => ({ t: f === target, rings: (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates).flat(), c: f.properties.centroid }));
@@ -22,7 +23,9 @@ export async function showGlobe(cv, pin, iso) {
       x.fillStyle = q.t ? '#ffc24a' : '#3f8f6b'; x.fill('evenodd'); x.strokeStyle = q.t ? '#fff4d2' : 'rgba(6,30,40,.75)'; x.lineWidth = q.t ? 3 : 1.4; x.stroke(); };
     let tq; for (const q of polys) q.t ? tq = q : paint(q); paint(tq);
     const sh = x.createRadialGradient(cx - R * .4, cy - R * .45, R * .3, cx, cy, R * 1.02); sh.addColorStop(0, 'rgba(255,255,255,.10)'); sh.addColorStop(.6, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,12,.6)'); x.fillStyle = sh; x.beginPath(); x.arc(cx, cy, R, 0, 7); x.fill();
-    if (k < 1) requestAnimationFrame(draw); else { const p = P(lon1, lat1); pin.style.left = p[0] / W * 100 + '%'; pin.style.top = p[1] / H * 100 + '%'; pin.classList.add('on'); }
+    if (k < 1) { onFrame(); requestAnimationFrame(draw); return; }
+    const still = document.createElement('canvas'); still.width = W; still.height = H; still.getContext('2d').drawImage(cv, 0, 0); const p = P(lon1, lat1), t1 = performance.now();
+    (function pulse() { if (my !== token) return; const f = ((performance.now() - t1) / 1300) % 1; x.drawImage(still, 0, 0); x.lineWidth = 7 * (1 - f); x.strokeStyle = `rgba(255,45,95,${1 - f})`; x.beginPath(); x.arc(p[0], p[1], 18 + f * 42, 0, 7); x.stroke(); x.fillStyle = '#ff2d5f'; x.strokeStyle = '#fff'; x.lineWidth = 6; x.beginPath(); x.arc(p[0], p[1], 17, 0, 7); x.fill(); x.stroke(); onFrame(); setTimeout(pulse, 60); })();
   };
   draw(); return true;
 }

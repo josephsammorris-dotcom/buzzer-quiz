@@ -27,9 +27,33 @@ const fetchModel = url => fileCache[url] || (fileCache[url] = loader.loadAsync(u
 
 const _q = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _e = new THREE.Euler();
 
+// ---- the host's showman outfit. The sequin jacket's colour, tilt and shine are painted into his textures (see
+// scripts/people/hosttex.py); this adds the live sparkle, plus a satin bow tie and pocket square.
+function sequins(m) {
+  m.envMapIntensity = 1.5; m.metalness = 1;
+  m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    { float cloth = smoothstep(.5, .9, texture2D(metalnessMap, vMetalnessMapUv).b); vec2 cell = floor(vMapUv * 300.);
+      vec3 r = fract(sin(vec3(dot(cell, vec2(12.98, 78.23)), dot(cell, vec2(39.34, 11.13)), dot(cell, vec2(73.15, 52.23)))) * 43758.54);
+      vec3 vn = normalize(vNormal), vd = normalize(vViewPosition); float a = dot(normalize(r - .5), vd * 9. + vn * 11.);
+      float glint = pow(.5 + .5 * sin(a * 3. + r.x * 6.283), 150.); totalEmissiveRadiance += mix(vec3(1., .72, .3), vec3(1., .96, .88), r.y) * glint * cloth * 6.; }`); };
+  m.customProgramCacheKey = () => 'sequins';
+}
+function bowTie() {
+  const g = new THREE.Group(), mat = new THREE.MeshPhysicalMaterial({ color: '#d80f5c', roughness: .5, sheen: .4, sheenColor: new THREE.Color('#ff7ab0'), envMapIntensity: .5 });
+  for (const s of [-1, 1]) { const geo = new THREE.SphereGeometry(1, 24, 16), p = geo.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i) * .5 + .5; const pinch = .3 + .9 * Math.pow(x, .8); p.setXYZ(i, x * .056 * s, p.getY(i) * .029 * pinch * (1 + .06 * Math.sin(p.getZ(i) * 9)), p.getZ(i) * .009 * (.6 + .6 * x)); } geo.computeVertexNormals(); if (s < 0) geo.index.array.reverse(), geo.computeVertexNormals(); const m = new THREE.Mesh(geo, mat); m.castShadow = true; g.add(m); }
+  const k = new THREE.Mesh(new THREE.SphereGeometry(.0125, 16, 12), mat); k.scale.set(.85, 1.15, 1); g.add(k); return g;
+}
+
+function specs() { // chunky round frames
+  const g = new THREE.Group(), m = new THREE.MeshPhysicalMaterial({ color: '#ff2a86', roughness: .2, clearcoat: 1, envMapIntensity: 1.2 });
+  const glass = new THREE.MeshPhysicalMaterial({ color: '#ffffff', transparent: true, opacity: .05, roughness: .03, metalness: .2, envMapIntensity: 1.6, depthWrite: false });
+  for (const s of [-1, 1]) { const r = new THREE.Mesh(new THREE.TorusGeometry(.0265, .0034, 10, 40), m); r.position.x = s * .0335; r.rotation.y = s * .1; const l = new THREE.Mesh(new THREE.CircleGeometry(.0255, 32), glass); l.position.copy(r.position); l.rotation.y = r.rotation.y; const arm = new THREE.Mesh(new THREE.CapsuleGeometry(.0026, .1, 4, 8), m); arm.rotation.x = Math.PI / 2; arm.rotation.z = s * .07; arm.position.set(s * .0655, .006, -.056); r.castShadow = arm.castShadow = true; g.add(r, l, arm); }
+  const b = new THREE.Mesh(new THREE.TorusGeometry(.0095, .0028, 8, 16, Math.PI), m); b.position.y = .003; g.add(b); return g;
+}
+const TIE = { y: -.033, z: .016 }, SPECS = { y: .096, z: .024 };
 export class Person {
-  constructor() { this.root = new THREE.Group(); this.actions = {}; this.cur = null; this.face = 'neutral'; this.w = {}; this.blink = rnd(1, 4); this.look = null; this.lookW = 0; this.yaw = 0; this.targetYaw = 0; this.walk = null; this.ready = false; this.faces = []; }
-  async load(url, sex) {
+  constructor() { this.warmth = 0; this.root = new THREE.Group(); this.actions = {}; this.cur = null; this.face = 'neutral'; this.w = {}; this.blink = rnd(1, 4); this.look = null; this.lookW = 0; this.yaw = 0; this.targetYaw = 0; this.walk = null; this.ready = false; this.faces = []; }
+  async load(url, sex, showman) {
     const [g, clips] = await Promise.all([fetchModel(url), anims(sex)]);
     this.model = g.scene; delete fileCache[url]; // each file is used by one person only
     this.root.add(this.model);
@@ -42,6 +66,7 @@ export class Person {
       if (o.morphTargetDictionary) this.faces.push(o);
     });
     const B = n => this.model.getObjectByName(n); this.hip = B('Bip01'); this.head = B('Bip01_Head'); this.neck = B('Bip01_Neck');
+    if (showman) { this.dress(B); this.warmth = 1; }
     const rest = this.hip.position.y; const base = clips.idle.tracks.find(t => t.name === 'Bip01.position').values[1]; const k = rest / base;
     this.mixer = new THREE.AnimationMixer(this.model);
     for (const n in clips) {
@@ -51,6 +76,13 @@ export class Person {
     }
     this.mixer.addEventListener('finished', e => { if (e.action === this.cur) { const f = this.onDone; this.onDone = null; f ? f() : this.play('idle'); } });
     this.ready = true; this.play('idle', { fade: 0 }); this.mixer.setTime(rnd(6)); return this;
+  }
+  // pin the bow tie to the front of the collar while he is still in his neutral pose, so it follows the chest
+  dress(B) {
+    this.root.updateWorldMatrix(true, true); this.model.traverse(o => { if (o.isMesh && o.material.name === 'body') sequins(o.material); if (o.isMesh && o.material.name === 'head') o.material.color.setScalar(.8); });
+    const n = this.neck.getWorldPosition(new THREE.Vector3()), ray = new THREE.Raycaster(), t = bowTie(); const y = n.y + TIE.y;
+    ray.set(new THREE.Vector3(n.x, y, n.z + 1), new THREE.Vector3(0, 0, -1)); const hit = ray.intersectObject(this.model, true)[0]; t.position.set(n.x, y, (hit ? hit.point.z : n.z + .09) + TIE.z); this.model.worldToLocal(t.position); t.rotation.x = -.3; this.model.add(t); t.updateMatrixWorld(true); this.neck.attach(t);
+    const h = this.head.getWorldPosition(new THREE.Vector3()), eye = h.y + SPECS.y; ray.set(new THREE.Vector3(h.x, eye, h.z + 1), new THREE.Vector3(0, 0, -1)); const nose = ray.intersectObject(this.model, true)[0]; const s = specs(); s.position.set(h.x, eye, (nose ? nose.point.z : h.z + .1) + SPECS.z); this.model.worldToLocal(s.position); this.model.add(s); s.updateMatrixWorld(true); this.head.attach(s);
   }
   play(name, { fade = .35, loop, speed = 1, onDone, from = 0 } = {}) {
     if (!this.ready) return; const list = GROUPS[name]; const pick = list ? list.filter(n => this.actions[n]) : null; const n = pick ? pick[Math.floor(Math.random() * pick.length)] : name; const a = this.actions[n]; if (!a) return;
@@ -84,7 +116,7 @@ export class Person {
     // face
     this.blink -= dt; const bl = this.blink < .14 ? Math.sin(Math.max(0, this.blink) / .14 * Math.PI) : 0; if (this.blink <= 0) this.blink = rnd(1.6, 5.2);
     const F = FACE[this.face] || FACE.neutral; const wob = .5 + .5 * Math.sin(t * 1.3 + this.root.position.x * 3);
-    for (const o of this.faces) for (const k in o.morphTargetDictionary) { let v = F[k] || 0; if (this.face === 'joy' && k === 'jaw') v *= .55 + .6 * wob; this.w[k] = damp(this.w[k] || 0, v, 7, dt / this.faces.length); let x = this.w[k]; if (k === 'blinkL' || k === 'blinkR') x = Math.max(x, bl); o.morphTargetInfluences[o.morphTargetDictionary[k]] = x; }
+    for (const o of this.faces) for (const k in o.morphTargetDictionary) { let v = F[k] || 0; if (this.warmth && /smile|squint/.test(k) && this.face !== 'sad' && this.face !== 'shock') v = Math.max(v * 1.25, k[1] === 'q' ? .35 : 1.1) * this.warmth; if (this.warmth && k === 'jaw' && this.face === 'smile') v = .22; if (this.face === 'joy' && k === 'jaw') v *= .55 + .6 * wob; this.w[k] = damp(this.w[k] || 0, v, 7, dt / this.faces.length); let x = this.w[k]; if (k === 'blinkL' || k === 'blinkR') x = Math.max(x, bl); o.morphTargetInfluences[o.morphTargetDictionary[k]] = x; }
   }
   dispose() { this.root.removeFromParent(); this.root.traverse(o => { if (o.isMesh) { o.geometry.dispose(); const m = o.material; for (const k in m) if (m[k]?.isTexture && k !== 'envMap') m[k].dispose(); m.dispose(); } }); }
 }

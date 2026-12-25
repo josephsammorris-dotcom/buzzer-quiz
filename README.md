@@ -53,6 +53,7 @@ A full match runs all seven in sequence. Adding another round means one more `ty
 | `src/questions.js` | Question supply: Supabase first, a small local fallback bank if it's not configured |
 | `src/index.html`, `src/styles.css` | The page and all on-screen graphics (TV and phone) |
 | `src/main.js` | Networking, the running order of a show, TV graphics, phone controller |
+| `src/stage/board.js` | Draws the question, answers and who picked what onto the studio's LED wall |
 | `src/globe.js` | The spinning globe for the geography round |
 | `src/stage/` | The 3D studio, only downloaded by the TV: `index.js` (camera direction and cues), `set.js`, `lights.js`, `ledwall.js`, `floor.js`, `people.js`, `crowd.js`, `fx.js` |
 | `scripts/people/` | How the character and animation files were converted from Microsoft Rocketbox |
@@ -140,7 +141,8 @@ fallback countries in `src/questions.js`.
 
 ## Characters
 
-The host, the 12 contestants, the audience and all their motion-captured animations come from the
+The host is a Rocketbox character re-tailored by `scripts/people/hosttex.py` (sequin jacket, satin lapels); his
+bow tie, glasses and live sparkle are in `people.js`. The host, the 12 contestants, the audience and all their motion-captured animations come from the
 [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox) (MIT licence), converted
 to compact GLB files by the scripts in `scripts/people/`. To add a contestant: convert one more Rocketbox avatar,
 add it to `CAST` in `src/stage/people.js`, add its portrait as `assets/img/c<n>.webp`, and raise `CAST_N` in

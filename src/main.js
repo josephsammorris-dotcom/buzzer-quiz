@@ -3,6 +3,7 @@
 import E from './engine.js';
 import Q from './questions.js';
 import { showGlobe, stopGlobe } from './globe.js';
+import { CLIP } from './stage/board.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -108,7 +109,7 @@ function renderTvLobby() {
 function mulberry(seed) { let a = seed >>> 0; return function () { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
 // how long each beat holds, in ms
-const T = { firstIntro: 5200, intro: 4600, revealCard: 1500, reveal: 5600, revealPie: 7000, recap: 6200 };
+const T = { firstIntro: 5200, intro: 4600, revealCard: 3200, reveal: 6600, revealPie: 8600, recap: 6200 };
 async function tvStart() {
   const seats = seated(); if (!seats.length || fetching || NET.started) return;
   fetching = true; renderTvLobby(); stopOpening();
@@ -127,11 +128,11 @@ function beginRound(first) {
   hideCards(); $('introTitle').textContent = r.title; $('introHow').textContent = r.how; show('introCard', true);
   sfx('roundIntro'); stage.intro(state.roundIndex + 1, state.rounds.length, r.title, ''); snap();
 }
-function hideCards() { for (const c of ['introCard', 'qPanel', 'recapCard', 'finishedCard']) show(c, false); }
+function hideCards() { for (const c of ['introCard', 'starCard', 'recapCard', 'finishedCard']) show(c, false); }
 function tick() {
   if (!state) return; const now = Date.now();
   if (state.phase === 'question') {
-    if (!state._tense && state.deadline - now <= 5000) { state._tense = true; sfx('countdownTension'); stage.tense(); $('qPanel').classList.add('hot'); }
+    if (!state._tense && state.deadline - now <= 5000) { state._tense = true; sfx('countdownTension'); stage.tense(); stage.board({ hot: true }); }
     if (now >= state.deadline) reveal(); else checkAllIn();
   } else if (now >= state._until) {
     if (state.phase === 'intro' || state.phase === 'reveal') {
@@ -141,24 +142,19 @@ function tick() {
 }
 function checkAllIn() { if (state.phase === 'question' && !state._allIn && state.players.every(p => !p.active || state.answers[p.id])) { state._allIn = true; setTimeout(() => { if (state && state.phase === 'question') reveal(); }, 700); } }
 function ask() {
-  state._tense = state._allIn = false; const q = state.question, r = roundType(), set = state.rounds[state.roundIndex].questions; hideCards();
-  const P = $('qPanel'); P.className = 'qPanel hidden'; void P.offsetWidth;
-  $('qRound').textContent = ROUNDS[r].title; $('qCat').textContent = q.category; $('qCount').textContent = `${state.qIndex + 1} of ${set.length}`;
-  $('qText').textContent = q.question; $('qText').className = q.question.length > 90 ? 'long' : '';
-  $('qAnswers').innerHTML = q.answers.map((a, i) => `<div class="ans" style="--c:${ANSWER_COLS[i % 4]}"><i><b>${KEYS[i]}</b></i><span>${esc(a)}</span><em></em></div>`).join('');
-  loadMedia(q); show('qPanel', true); stage.question(r); snap();
+  state._tense = state._allIn = false; const q = state.question, r = roundType(); hideCards(); secs = ROUNDS[r].ms / 1000;
+  stage.question(r); stage.board({ mode: 'ask', round: ROUNDS[r].title, n: state.qIndex + 1, of: state.rounds[state.roundIndex].questions.length, category: q.category, text: q.question, answers: q.answers, secs, hot: false, media: null }, true); loadMedia(q); snap();
 }
 function reveal() {
   if (state.phase !== 'question') return; const q = state.question; E.revealQuestion(state); const type = roundType(), ps = state.players, mine = state, qi = state.qIndex;
   const right = ps.filter(p => p.lastCorrect === true), pie = state.hitPlayer != null && (ps.length > 1 || ps[0].lastCorrect !== true) ? state.hitPlayer : null; if (pie == null) state.hitPlayer = null;
   state._until = Date.now() + (pie != null ? T.revealPie : T.reveal);
-  $('qPanel').classList.remove('hot'); $('qPanel').classList.add('revealing');
-  [...$('qAnswers').children].forEach((el, i) => { const who = ps.filter(p => state.answers[p.id] && state.answers[p.id].index === i); el.classList.toggle('right', i === q.correctIndex); el.classList.toggle('picked', who.length > 0); el.querySelector('em').innerHTML = who.map(p => `<img src="${face(p)}" alt="${esc(p.name)}" style="--pc:${COLS[seatOf(p)]}">`).join(''); });
+  stage.timer(-1); stage.board({ mode: 'reveal', right: q.correctIndex, picks: q.answers.map((_, i) => ps.filter(p => state.answers[p.id] && state.answers[p.id].index === i).map(p => ({ src: face(p), col: COLS[seatOf(p)] }))), ...(heldPic ? { media: 'img' } : {}) });
   if (right.length) sfx(STAKE_TYPES.has(type) ? 'bonusReveal' : 'correct'); else sfx(ps.some(p => p.lastCorrect === false) ? 'wrong' : 'revealSting');
   const star = right.length ? right.slice().sort((a, b) => b.lastDelta - a.lastDelta)[0].id : null;
   stage.reveal(ps.map(p => ({ correct: p.lastCorrect, delta: p.lastDelta, score: p.score })), star, pie, T.revealCard / 1000); stage.onPie = () => sfx('pieHit');
-  { const p = pie != null ? ps[pie] : star != null ? ps[star] : null; $('qStar').textContent = !p ? '' : pie != null ? `${p.name} is in last place` : `${p.name}  ${p.lastDelta > 0 ? '+' + fmt(p.lastDelta) : 'is right'}`; }
-  setTimeout(() => { if (state === mine && state.phase === 'reveal' && state.qIndex === qi) { $('qPanel').classList.add('mini'); if (!$('qPanel').classList.contains('ansImg')) stopMedia(); } }, T.revealCard); snap();
+  // the wall keeps the answer and its picture in full view first; then the cameras go to the players
+  setTimeout(() => { if (state !== mine || state.phase !== 'reveal' || state.qIndex !== qi) return; if (clipOn) { stopClip(); stage.board({ media: null }); } const p = pie != null ? ps[pie] : star != null ? ps[star] : null; if (!p) return; $('starName').textContent = p.name; $('starPts').textContent = pie != null ? 'Last place takes the hit' : p.lastDelta > 0 ? `+${fmt(p.lastDelta)}` : 'Correct'; show('starCard', true); }, T.revealCard); snap();
 }
 const seatOf = p => NET.mode === 'host' ? NET.seats.findIndex(s => s && s.id === p.phone) : (NET.lobby ? NET.lobby.seats.findIndex(s => s && s.id === p.phone) : p.id);
 let prevRank = null;
@@ -177,20 +173,34 @@ function playAgain() { clearInterval(tickTimer); state = null; NET.started = fal
 // ---- pictures, clips and the globe (TV only)
 const words = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter(w => w.length > 2 && !['the', 'and', 'film', 'album', 'song', 'band', 'series', 'entertainer'].includes(w));
 function givesAway(q) { const a = words(q.answers[q.correctIndex]), b = words(q.imageQuery), t = new Set(words(q.question)); return a.some(w => !t.has(w) && b.some(v => v === w || (w.length > 4 && (v.startsWith(w) || w.startsWith(v)) && v.length > 4))); }
-const IMG = {}; let mediaTok = 0;
-function stopMedia() { mediaTok++; stopGlobe(); const f = $('qVideoFrame'); if (f.src && f.src !== 'about:blank') f.src = 'about:blank'; }
+const IMG = {}; let mediaTok = 0, clipOn = false, heldPic = false, secs = 0;
+function stopClip() { clipOn = false; show('clip', false); const f = $('qVideoFrame'); if (f.src && f.src !== 'about:blank') f.src = 'about:blank'; }
+function stopMedia() { mediaTok++; heldPic = false; stopGlobe(); stopClip(); }
 function loadMedia(q) {
-  stopMedia(); const my = mediaTok, m = $('media'), P = $('qPanel'); m.className = 'media hidden'; P.classList.remove('hasMedia', 'vidMode', 'ansImg'); stage.tall(0); const on = c => { if (my !== mediaTok) return; m.className = 'media ' + c; P.classList.add('hasMedia'); stage.tall(1); if (c === 'vid') P.classList.add('vidMode'); };
-  if (q.videoId) { const s = q.videoStartSeconds || 0; $('qVideoFrame').src = `https://www.youtube.com/embed/${encodeURIComponent(q.videoId)}?autoplay=1&start=${s}&end=${s + 20}&controls=0&rel=0&modestbranding=1&playsinline=1${q.videoMuted ? '&mute=1' : ''}`; return on('vid'); }
-  if (q.geoCountryIso) { on('map'); showGlobe($('qMap'), $('qPin'), q.geoCountryIso).then(ok => { if (!ok && my === mediaTok) { m.className = 'media hidden'; P.classList.remove('hasMedia'); } }); return; }
+  stopMedia(); const my = mediaTok, pic = stage.wall.pic;
+  if (q.videoId) { const s = q.videoStartSeconds || 0; clipOn = true; $('qVideoFrame').src = `https://www.youtube.com/embed/${encodeURIComponent(q.videoId)}?autoplay=1&start=${s}&end=${s + 20}&controls=0&rel=0&modestbranding=1&playsinline=1${q.videoMuted ? '&mute=1' : ''}`; stage.board({ media: 'vid' }); return; }
+  if (q.geoCountryIso) { stage.board({ media: 'map' }); showGlobe(pic, q.geoCountryIso, stage.wall.picTouched).then(ok => { if (!ok && my === mediaTok) stage.board({ media: null }); }); return; }
   if (!q.imageQuery) return;
   const spoiler = givesAway(q); // a photo OF the answer waits for the reveal; anything else illustrates the question
-  const put = src => { if (!src || my !== mediaTok) return; const im = $('qImgPic'); im.onload = () => { if (!spoiler) on('img'); else if (my === mediaTok) { m.className = 'media img'; P.classList.add('ansImg'); } }; im.src = src; };
+  const put = src => { if (!src || my !== mediaTok) return; const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => {
+    if (my !== mediaTok || !state || (state.phase !== 'question' && !(spoiler && state.phase === 'reveal'))) return; const x = pic.getContext('2d'), W = pic.width, H = pic.height; x.fillStyle = '#04030d'; x.fillRect(0, 0, W, H);
+    // blurred fill behind, whole picture in front: nothing gets cropped off
+    const c = Math.max(W / im.width, H / im.height), f = Math.min(W / im.width, H / im.height); x.save(); x.filter = 'blur(26px) brightness(.5)'; x.drawImage(im, (W - im.width * c * 1.1) / 2, (H - im.height * c * 1.1) / 2, im.width * c * 1.1, im.height * c * 1.1); x.restore(); x.drawImage(im, (W - im.width * f) / 2, (H - im.height * f) / 2, im.width * f, im.height * f);
+    stage.wall.picTouched(); if (spoiler && state.phase === 'question') heldPic = true; else stage.board({ media: 'img' }); }; const big = src.replace(/\/\d+px-/, '/960px-'); im.onerror = () => { im.onerror = null; im.src = src; }; im.src = big; }; // sharper copy if there is one
   if (IMG[q.imageQuery] !== undefined) return put(IMG[q.imageQuery]);
   fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(q.imageQuery)}`).then(r => r.ok ? r.json() : null).then(d => { put(IMG[q.imageQuery] = d && ((d.thumbnail && d.thumbnail.source) || (d.originalimage && d.originalimage.source)) || null); }).catch(() => {});
 }
-// smooth countdown, independent of the game clock's tick
-function timerFrame() { requestAnimationFrame(timerFrame); if (!state || state.phase !== 'question') return; const left = Math.max(0, state.deadline - Date.now()); $('qBar').style.transform = `scaleX(${Math.min(1, left / ROUNDS[roundType()].ms)})`; const n = String(Math.ceil(left / 1000)); if ($('qNum').textContent !== n) $('qNum').textContent = n; }
+// every frame: run the clock on the wall, and keep the clip player glued to its spot as the camera drifts
+function wallFrame() {
+  requestAnimationFrame(wallFrame); if (!state || !stage) return;
+  if (state.phase === 'question') { const left = Math.max(0, state.deadline - Date.now()), s = Math.ceil(left / 1000); stage.timer(Math.min(1, left / ROUNDS[roundType()].ms), left < 5000); if (s !== secs) { secs = s; stage.board({ secs }); } }
+  if (clipOn) { const on = stage.shot === 'question'; show('clip', on); if (on) $('clip').style.transform = quadTransform(CLIP.w, CLIP.h, stage.project(CLIP)); }
+}
+// CSS matrix that maps a w x h box onto any four corners (clockwise from top left)
+function quadTransform(w, h, [[x0, y0], [x1, y1], [x2, y2], [x3, y3]]) {
+  const dx1 = x1 - x2, dx2 = x3 - x2, sx = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, sy = y0 - y1 + y2 - y3, det = dx1 * dy2 - dx2 * dy1 || 1, g = (sx * dy2 - dx2 * sy) / det, k = (dx1 * sy - sx * dy1) / det;
+  return `matrix3d(${[(x1 - x0 + g * x1) / w, (y1 - y0 + g * y1) / w, 0, g / w, (x3 - x0 + k * x3) / h, (y3 - y0 + k * y3) / h, 0, k / h, 0, 0, 1, 0, x0, y0, 0, 1].join()})`;
+}
 
 // ---- opening titles, cut to the music
 let opening = null;
@@ -206,7 +216,7 @@ async function startHost() {
   NET.mode = 'host'; NET.id = 'tv'; NET.code = lsGet('quizRoom') || newCode(); lsSet('quizRoom', NET.code);
   show('splash', false); show('loading', true); show('stage', true); show('tvTools', true); document.body.classList.add('show');
   let mt; addEventListener('mousemove', () => { document.body.classList.add('mouse'); clearTimeout(mt); mt = setTimeout(() => document.body.classList.remove('mouse'), 2500); });
-  renderRoundPicker(); renderTvLobby(); netConnect(); timerFrame();
+  renderRoundPicker(); renderTvLobby(); netConnect(); wallFrame();
   $('startBtn').onclick = tvStart; $('againBtn').onclick = playAgain; $('fsBtn').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {});
   $('soundHint').onclick = () => { show('soundHint', false); if (opening) opening.a.play().catch(() => {}); };
   loadQR().then(q => { if (!q) return; const qr = q(0, 'M'); qr.addData(location.origin + location.pathname + '?join=' + NET.code); qr.make(); $('lobbyQR').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); });

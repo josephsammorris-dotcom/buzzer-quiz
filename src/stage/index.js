@@ -81,7 +81,11 @@ export async function createStage(canvas, { onProgress = () => {}, quality, manu
     join: t => ({ p: V(focusP.x + 1.1 - t * .16, 1.62, focusP.z + 3.3), l: V(focusP.x, 1.28, focusP.z), f: 31, sx: .2, dof: 3.3 }),
     intro: t => ({ p: V(5.4 - t * 1.7, 1.1 + t * .55, 9.4 - t * .8), l: V(0, 3.7 - t * .05, -6.4), f: 40, dof: 15 }),
     crane: t => ({ p: V(-7.5 + t * 1.5, 5.6 - t * .5, 17.8 - t * .8), l: V(0, 2.2, -2), f: 40, dof: 16 }),
-    question: t => { const [a, b] = span(), lo = Math.min(a, b) - 2.75, hi = b + .95, w = Math.max(8.4, hi - lo), hgt = Math.max(w / camera.aspect, lerp(4.75, 7, tallK)), f = 26, d = hgt / 2 / Math.tan(f * Math.PI / 360); const cx = (lo + hi) / 2; return { p: V(cx + Math.sin(t * .13) * .35, 2.0, d + .5), l: V(cx + Math.sin(t * .13) * .12, hgt / 2 - .34, .4), f, dof: d, range: 9 }; },
+    question: t => { // the whole LED wall, with everyone standing in front of its foot
+      const [a, b] = span(), lo = a - 2.7, hi = b + .75, cy = 2.05, need = (hi - lo) / 2 + .1, cx = (lo + hi) / 2 * .45; let d = 12.4; const H_ = d => Math.max(Math.atan((7.05 + Math.abs(cx)) / (d + 5.3)), Math.atan((need + Math.abs((lo + hi) / 2 - cx)) / (d - .9)));
+      while (d < 17.5 && Math.atan(7.05 / (d + 5.3)) < H_(d) - .005) d += .4;
+      const top = Math.atan((7.62 - cy) / (d + 7)), bot = Math.atan((-.12 - cy) / (d - 1.1)), v = Math.max(top - bot, 2 * Math.atan(Math.tan(H_(d)) / camera.aspect)), mid = (top + bot) / 2, sway = Math.sin(t * .13) * .22;
+      return { p: V(cx + sway, cy, d), l: V(cx + sway * .6, cy + Math.tan(mid) * 12, d - 12), f: v * 180 / Math.PI, dof: d + 3, range: 60 }; },
     single: t => ({ p: V(focusP.x + .95 - t * .13, 1.72 - t * .02, focusP.z + 2.75 - t * .06), l: V(focusP.x, 1.42, focusP.z), f: 32, sy: -.06, dof: 2.8 }),
     pie: t => ({ p: V(focusP.x + .75, 1.62, focusP.z + 2.15 - t * .05), l: V(focusP.x, 1.5, focusP.z), f: 34, sy: -.09, dof: 2.2 }),
     line: t => { const [a, b] = span(); return { p: V(b + 2.4 - t * .25, 1.75, 3.9), l: V((a + b) / 2 - .4, 1.25, .4), f: 35, sy: -.05, dof: 4.6 }; },
@@ -128,7 +132,7 @@ export async function createStage(canvas, { onProgress = () => {}, quality, manu
 
   // ---------------- cues, called by the game
   let phase = 'dark', joinTimer = 0, strobeT = 0, cueQ = []; const later = (s, f) => { const id = cueId; cueQ.push({ t: s, f: () => { if (id === cueId) f(); } }); };
-  let hypeT = 0, beamSpeed = 1, cueId = 0, qTall = 0, tallK = 0; // cueId stops a delayed cue from one scene firing in the next
+  let hypeT = 0, beamSpeed = 1, cueId = 0; // cueId stops a delayed cue from one scene firing in the next
   const everyone = f => players.forEach((p, i) => p.person?.ready && f(p.person, i, p));
   const api = {
     renderer, scene, camera, players, host, lights, fx, wall, U, CAST, SHOTS,
@@ -138,19 +142,21 @@ export async function createStage(canvas, { onProgress = () => {}, quality, manu
     build() { if (phase !== 'dark') return; phase = 'build'; lights.mood('build'); lights.pattern('sweep'); strobeT = 3.2; wall.set({ rays: 1, ribbons: 1 }); wall.logo(); wall.burst(); U.pulse.value = 1; hypeT = .5; cut('build'); },
     drop() { fx.rain(true); fx.cannon(); fx.pyro(1.4); U.pulse.value = 1; hypeT = .9; cut('crane'); },
     hostEntrance() { phase = 'walkon'; host.root.visible = true; host.root.position.set(-7.6, 0, 3.1); host.yaw = Math.PI / 2; host.setFace('smile'); lights.mood('lobby'); lights.pattern('cross'); lights.follow(V(-4, 1, 3.1)); cut('hostWalk'); host.walkTo(-.2, 3.1, () => { host.targetYaw = 0; host.look = V(0, 1.6, 12); host.play('wave', { onDone: () => { host.play('talk', { onDone: () => api.hostHome() }); } }); fx.pyro(1.2); fx.cannon(); lights.follow(null, 0); later(4.2, () => { if (phase === 'walkon') api.lobby(); }); }); },
-    hostHome() { const [a] = span(), x = Math.min(a, -.4) - 2.05; host.walkTo(x, 1.25, () => { host.targetYaw = .22; host.play('idle'); }); },
-    lobby() { cueId++; phase = 'lobby'; lights.mood('lobby'); lights.pattern('drift'); wall.logo(); wall.set({ rays: .7, ribbons: 1, calm: 0 }); hypeT = .16; fx.rain(false); cut('lobby', 2.4); if (!host.root.visible) { host.root.visible = true; host.root.position.set(span()[0] - 2.05, 0, 1.25); host.yaw = host.targetYaw = .22; } },
+    hostHome() { const [a] = span(), x = Math.min(a, -.4) - 1.6; host.walkTo(x, 1.25, () => { host.targetYaw = .22; host.play('idle'); }); },
+    lobby() { cueId++; phase = 'lobby'; lights.mood('lobby'); lights.pattern('drift'); wall.logo(); wall.set({ rays: .7, ribbons: 1, calm: 0 }); hypeT = .16; fx.rain(false); cut('lobby', 2.4); if (!host.root.visible) { host.root.visible = true; host.root.position.set(span()[0] - 1.6, 0, 1.25); host.yaw = host.targetYaw = .22; } },
     joined(key) { const i = players.findIndex(p => p.key === key); if (i < 0) return; focus(i); U.pulse.value = .8; floor.shock(PLAYER_COLS[players[i].seat]); hypeT = .5; if (phase === 'lobby') { lights.follow(V(focusP.x, 1, focusP.z)); cut('join'); joinTimer = 3.4; if (!host.walk) api.hostHome(); } },
-    intro(n, total, title, sub) { cueId++; phase = 'intro'; fx.clean(); fx.rain(false); lights.mood('intro'); lights.pattern('sweep'); lights.follow(null, 0); wall.set({ rays: 1, ribbons: .8, calm: 0 }); wall.title(`Round ${n} of ${total}`, title, sub); wall.burst(); floor.shock('#ffd27a'); U.pulse.value = 1; strobeT = .7; hypeT = .55; cut('intro'); everyone(p => { p.look = null; p.setFace('smile'); p.play('clap'); }); host.setFace('smile'); host.look = V(0, 1.8, 12); host.root.position.set(span()[0] - 2.05, 0, 1.25); host.walk = null; host.targetYaw = .22; host.play('talk'); players.forEach(p => p.desk.set({ state: 'idle' })); },
-    tall(v) { qTall = v; },
-    question(kind) { cueId++; const first = phase !== 'question'; phase = 'question'; fx.clean(); fx.rain(false); lights.mood('question'); lights.pattern('drift'); lights.follow(null, 0); wall.clear(); wall.set({ rays: .15, ribbons: .75, calm: .55 }); hypeT = 0; cut('question', first && shot === 'intro' ? 1.5 : 0); everyone(p => { p.look = V(p.root.position.x * .5, 2.6, 11); p.setFace('focus'); p.play(Math.random() < .5 ? 'think' : 'idle'); }); players.forEach(p => p.desk.set({ state: 'idle' })); host.setFace('neutral'); host.look = V(1, 2.2, 10); host.play(Math.random() < .6 ? 'presL' : 'talk'); },
+    intro(n, total, title, sub) { cueId++; phase = 'intro'; fx.clean(); fx.rain(false); lights.mood('intro'); lights.pattern('sweep'); lights.follow(null, 0); wall.set({ rays: 1, ribbons: .8, calm: 0 }); wall.title(`Round ${n} of ${total}`, title, sub); wall.burst(); floor.shock('#ffd27a'); U.pulse.value = 1; strobeT = .7; hypeT = .55; cut('intro'); everyone(p => { p.look = null; p.setFace('smile'); p.play('clap'); }); host.setFace('smile'); host.look = V(0, 1.8, 12); host.root.position.set(span()[0] - 1.6, 0, 1.25); host.walk = null; host.targetYaw = .22; host.play('talk'); players.forEach(p => p.desk.set({ state: 'idle' })); },
+    board: (o, fresh) => wall.board(o, fresh), timer: (k, hot) => wall.timer(k, hot),
+    // where a rectangle of the wall currently sits on screen, in CSS pixels (used to pin the video player to it)
+    project(r) { return [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]].map(([a, b]) => { const v = wall.corner(a, b).project(camera); return [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H]; }); },
+    question(kind) { cueId++; const first = phase !== 'question'; phase = 'question'; fx.clean(); fx.rain(false); lights.mood('question'); lights.pattern('drift'); lights.follow(null, 0); wall.set({ rays: .15, ribbons: .75, calm: .55 }); hypeT = 0; cut('question', first && shot === 'intro' ? 1.5 : 0); everyone(p => { p.look = Math.random() < .35 ? V(p.root.position.x * .3, 5, -6) : V(p.root.position.x * .5, 2.6, 11); p.setFace('focus'); p.play(Math.random() < .5 ? 'think' : 'idle'); }); players.forEach(p => p.desk.set({ state: 'idle' })); host.setFace('neutral'); host.look = V(1, 2.2, 10); host.play(Math.random() < .6 ? 'presL' : 'talk'); },
     tense() { lights.mood('tense'); lights.pattern('cross'); hypeT = .08; everyone((p, i, o) => { if (o.desk.data.state !== 'locked') p.setFace('shock'); }); },
     locked(i) { const p = at(i); if (!p) return; p.desk.set({ state: 'locked' }); if (p.person.ready) { p.person.setFace('smile'); p.person.look = null; } },
     // res: [{ correct: true|false|null, delta, score }], star = index to feature
     reveal(res, star, pieAt, hold = 0) {cueId++; 
-      phase = 'reveal'; const any = res.some(r => r.correct === true); lights.mood(any ? 'good' : 'bad'); lights.pattern(any ? 'fan' : 'cross'); wall.burst(); wall.set({ rays: any ? 1 : .2, calm: any ? 0 : .3 }); U.pulse.value = 1; floor.shock(any ? '#5dffa6' : '#ff3b5f'); hypeT = any ? .72 : .1;
+      phase = 'reveal'; const any = res.some(r => r.correct === true); lights.mood(any ? 'good' : 'bad'); lights.pattern(any ? 'fan' : 'cross'); wall.burst(); wall.set({ rays: any ? .6 : .2, calm: .3 }); U.pulse.value = 1; floor.shock(any ? '#5dffa6' : '#ff3b5f'); hypeT = any ? .72 : .1;
       res.forEach((r, i) => { const p = at(i); if (!p) return; p.desk.set({ state: r.correct === true ? 'correct' : r.correct === false ? 'wrong' : 'idle', delta: r.delta, score: r.score }); const m = p.person; if (!m.ready) return; m.look = null; if (r.correct === true) { m.setFace('joy'); m.play('cheer'); } else if (r.correct === false) { m.setFace('sad'); m.play(Math.random() < .5 ? 'shrug' : 'sad', { onDone: () => m.play('sad') }); } else { m.setFace('shock'); m.play('shrug'); } });
-      if (any) { fx.cannon(); host.setFace('joy'); host.play(Math.random() < .5 ? 'clap' : 'cheer'); } else { host.setFace('sad'); host.play('shrug'); }
+      if (any) { later(hold, () => { if (phase === 'reveal') fx.cannon(); }); /* not before: nothing flies in front of the answer */ host.setFace('joy'); host.play(Math.random() < .5 ? 'clap' : 'cheer'); } else { host.setFace('sad'); host.play('shrug'); }
       if (pieAt != null && at(pieAt)) { focus(pieAt); later(hold, () => { if (phase === 'reveal') cut('line'); }); later(hold + 1.1, () => { if (phase !== 'reveal') return; cut('pie'); const v = at(pieAt).person; v.setFace('shock'); v.look = V(focusP.x + 1, 1.7, 6); v.play('idle', { fade: .25 }); lights.follow(V(focusP.x, 1.2, focusP.z)); fx.throwPie(v, () => { v.recoil = 1; v.setFace('sad'); hypeT = 1; U.pulse.value = 1; at(pieAt).desk.set({ state: 'hit' }); api.onPie?.(); later(.9, () => v.play('shrug', { onDone: () => v.play('sad') })); host.setFace('joy'); host.play('clap'); }); }); }
       else if (star != null && at(star)) { focus(star); lights.follow(V(focusP.x, 1, focusP.z)); later(hold, () => { if (phase === 'reveal') cut('single'); }); if (players.length > 1) later(hold + 2.3, () => { if (phase === 'reveal') { cut('line'); lights.follow(null, 0); } }); } else later(hold, () => { if (phase === 'reveal') cut('line'); });
     },
@@ -161,7 +167,7 @@ export async function createStage(canvas, { onProgress = () => {}, quality, manu
 
   // ---------------- loading
   let done = 0; const total = 3, tickP = () => onProgress(++done / total);
-  const loads = [host.load('host.glb', 'm').then(() => { host.actions.talk; tickP(); }), createCrowd(scene, set.seats, 1).then(c => { crowd = c; c.setDensity(QUALITY[tier].crowd); tickP(); }), (document.fonts?.load ? Promise.all([document.fonts.load('900 100px Archivo'), document.fonts.load('italic 900 100px Archivo'), document.fonts.load('600 40px Archivo')]) : Promise.resolve()).catch(() => {}).then(tickP)];
+  const loads = [host.load('host.glb', 'm', true).then(() => { host.actions.talk; tickP(); }), createCrowd(scene, set.seats, 1).then(c => { crowd = c; c.setDensity(QUALITY[tier].crowd); tickP(); }), (document.fonts?.load ? Promise.all([document.fonts.load('900 100px Archivo'), document.fonts.load('italic 900 100px Archivo'), document.fonts.load('600 40px Archivo')]) : Promise.resolve()).catch(() => {}).then(tickP)];
   await Promise.all(loads);
 
   // ---------------- main loop
@@ -169,10 +175,10 @@ export async function createStage(canvas, { onProgress = () => {}, quality, manu
     U.time.value += dt; const t = U.time.value;
     for (let i = cueQ.length - 1; i >= 0; i--) { cueQ[i].t -= dt; if (cueQ[i].t <= 0) { const f = cueQ[i].f; cueQ.splice(i, 1); f(); } }
     if (joinTimer > 0) { joinTimer -= dt; if (joinTimer <= 0 && phase === 'lobby') { lights.follow(null, 0); hypeT = .16; cut('lobby', 1.8); api.hostHome(); } }
-    tallK = damp(tallK, qTall, 4, dt); strobeT = Math.max(0, strobeT - dt); lights.strobe = strobeT; U.hype.value = damp(U.hype.value, hypeT, 2.2, dt);
+    strobeT = Math.max(0, strobeT - dt); lights.strobe = strobeT; U.hype.value = damp(U.hype.value, hypeT, 2.2, dt);
     for (const p of players) { p.x = damp(p.x, p.slot.x, 4, dt); p.z = damp(p.z, p.slot.z, 4, dt); p.desk.group.position.x = p.x; p.desk.group.position.z = p.z; p.desk.group.rotation.y = p.slot.yaw; p.desk.tick(dt, t); const m = p.person; const s = Math.sin(p.slot.yaw), c = Math.cos(p.slot.yaw); m.root.position.set(p.x - s * .62, 0, p.z - c * .62); m.targetYaw = p.slot.yaw; m.tick(dt, t); }
     if (host.root.visible) host.tick(dt, t);
-    set.tick(t); wall.tick(dt); floor.tick(dt); fx.tick(dt); lights.tick(dt, t, beamSpeed); camTick(dt, t);
+    lights.hush = shot === 'question'; set.tick(t); wall.tick(dt); floor.tick(dt); fx.tick(dt); lights.tick(dt, t, beamSpeed); camTick(dt, t);
   }
   function frame(dt) { renderer.info.reset(); step(dt); floor.update(renderer, camera); composer.render(dt); }
   api.frame = frame;

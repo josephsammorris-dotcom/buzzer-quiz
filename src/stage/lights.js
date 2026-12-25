@@ -50,7 +50,9 @@ export function createLights(scene) {
   const M = new THREE.Matrix4(), q = new THREE.Quaternion(), dn = new THREE.Vector3(0, -1, 0), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), c = new THREE.Color();
 
   const L = { key: 0, rim: 0, env: 0, beams: 0, power: .1 }, cA = new THREE.Color(MOODS.dark.a), cB = new THREE.Color(MOODS.dark.b); let mood = MOODS.dark, pattern = 'drift', spotOn = 0; const spotPos = new THREE.Vector3();
+  let beamK = 1;
   const api = {
+    hush: false, // true while the wall is being read: beams stop washing across the text
     level: L, spotLight: spot, key,
     mood(name, now) { mood = MOODS[name]; cA.set(mood.a); cB.set(mood.b); if (now) { Object.assign(L, { key: mood.key, rim: mood.rim, env: mood.env, beams: mood.beams, power: mood.power }); U.colA.value.copy(cA); U.colB.value.copy(cB); } },
     pattern(p) { pattern = p; },
@@ -61,6 +63,7 @@ export function createLights(scene) {
       const fl = api.strobe > 0 ? (Math.sin(t * 46) > .1 ? 1.35 : .12) : 1; U.power.value = L.power * (api.strobe > 0 ? .55 + .5 * fl : 1);
       key.intensity = 255 * L.key * (spotOn ? .7 : 1); fill.intensity = 120 * L.key; hemi.intensity = .2 * L.env; rimA.intensity = 300 * L.rim * fl; rimB.intensity = 300 * L.rim * fl; rimA.color.copy(U.colB.value).lerp(W, .3); rimB.color.copy(U.colA.value).lerp(W, .3); wallGlow.color.copy(U.colB.value).lerp(U.colA.value, .35); wallGlow.intensity = 24 * U.power.value;
       spot.intensity = damp(spot.intensity, spotOn ? 70 : 0, 6, dt); spot.target.position.lerp(spotPos, 1 - Math.exp(-6 * dt)); scene.environmentIntensity = .42 * L.env;
+      beamK = damp(beamK, api.hush ? .16 : 1, 5, dt);
       for (const s of st) {
         const i = s.i, side = Math.sign(s.p.x) || 1; const T = t * speedy;
         if (pattern === 'drift') s.aim.set(s.p.x * .55 + Math.sin(T * .32 + i * .9) * 3.2, 0, s.p.z * .3 + 1 + Math.cos(T * .27 + i * 1.3) * 3);
@@ -70,7 +73,7 @@ export function createLights(scene) {
         else if (pattern === 'focus') s.aim.set(spotPos.x + Math.sin(i * 2.4) * .5, 0, spotPos.z + Math.cos(i * 2.4) * .5);
         s.cur.lerp(s.aim, 1 - Math.exp(-(pattern === 'sweep' ? 7 : 2.4) * dt)); v.subVectors(s.cur, s.p).normalize(); q.setFromUnitVectors(dn, v); M.compose(s.p, q, one); head.setMatrixAt(i, M); lens.setMatrixAt(i, M); beams.setMatrixAt(i, M);
         M.makeTranslation(s.p.x, s.p.y + .16, s.p.z); yoke.setMatrixAt(i, M); M.makeTranslation(s.cur.x, .012 + i * .0004, s.cur.z); if (Math.hypot(s.cur.x, s.cur.z) > 9.2) M.scale(v.set(0, 0, 0)); pools.setMatrixAt(i, M);
-        const on = api.strobe > 0 ? (Math.sin(t * 31 + i * 2.1) > .15 ? 1.7 : .05) : 1; c.copy(i % 2 ? U.colA.value : U.colB.value).lerp(W, i % 3 === 0 ? .4 : .1).multiplyScalar(L.beams * .42 * on * (1 + U.pulse.value)); bcol.setXYZ(i, c.r, c.g, c.b); lens.setColorAt(i, c.multiplyScalar(3));
+        const on = api.strobe > 0 ? (Math.sin(t * 31 + i * 2.1) > .15 ? 1.7 : .05) : 1; c.copy(i % 2 ? U.colA.value : U.colB.value).lerp(W, i % 3 === 0 ? .4 : .1).multiplyScalar(L.beams * beamK * .42 * on * (1 + U.pulse.value)); bcol.setXYZ(i, c.r, c.g, c.b); lens.setColorAt(i, c.multiplyScalar(3));
       }
       for (const o of [head, lens, beams, yoke, pools]) o.instanceMatrix.needsUpdate = true; bcol.needsUpdate = true; if (lens.instanceColor) lens.instanceColor.needsUpdate = true;
     },

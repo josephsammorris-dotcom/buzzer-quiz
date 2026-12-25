@@ -110,7 +110,7 @@ export function buildSet(scene) {
 // ---------------------------------------------------------------- contestant positions + desks
 const ARC = 15;
 export function deskSlots(n) {
-  const sp = n <= 2 ? 2.1 : n <= 4 ? 1.75 : n <= 6 ? 1.5 : 1.36;
+  const sp = n <= 2 ? 2.1 : n <= 4 ? 1.75 : n <= 6 ? 1.42 : 1.26;
   return Array.from({ length: n }, (_, i) => { const a = (i - (n - 1) / 2) * sp / ARC; return { x: Math.sin(a) * ARC, z: .4 + ARC - Math.cos(a) * ARC, yaw: -a }; });
 }
 
