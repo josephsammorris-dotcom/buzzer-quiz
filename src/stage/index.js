@@ -49,15 +49,17 @@ export async function createStage(canvas, { onProgress = () => {}, quality, manu
   }
 
   // ---------------- quality
-  let tier = quality && QUALITY[quality] ? quality : 'high', W = 0, H = 0;
+  let tier = quality && QUALITY[quality] ? quality : 'high', W = 0, H = 0, ratio = 0;
   function applyQuality(name) {
     tier = name; const Q = QUALITY[name]; buildPasses(Q); lights.setShadow(Q.shadow); crowd?.setDensity(Q.crowd); fx.density(Q.conf); W = 0; resize();
   }
   function resize() {
-    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, Q = QUALITY[tier]; if (w === W && h === H) return; W = w; H = h;
+    // measure the window, never the canvas: the canvas's own size is what we are about to set
+    const w = innerWidth, h = innerHeight, r = devicePixelRatio || 1, Q = QUALITY[tier]; if (!w || !h || (w === W && h === H && r === ratio)) return; W = w; H = h; ratio = r;
     // cap at roughly 1440p worth of pixels so a 4K TV doesn't quadruple the work
-    let dpr = Math.min(devicePixelRatio || 1, 2) * Q.dpr; const px = w * h * dpr * dpr, cap = name2cap[tier]; if (px > cap) dpr *= Math.sqrt(cap / px);
-    renderer.setPixelRatio(dpr); composer.setSize(w, h); floor.setScale(w * dpr, h * dpr, Q.refl); camera.aspect = w / h;
+    let dpr = Math.min(r, 2) * Q.dpr; const px = w * h * dpr * dpr, cap = name2cap[tier]; if (px > cap) dpr *= Math.sqrt(cap / px);
+    renderer.setPixelRatio(dpr); composer.setSize(w, h, false); // false = leave the CSS size alone, so it always fills the screen
+    floor.setScale(w * dpr, h * dpr, Q.refl); camera.aspect = w / h;
   }
   const name2cap = { ultra: 3840 * 2160 * .6, high: 1920 * 1080 * 1.15, medium: 1920 * 1080, low: 1280 * 720 * 1.1, potato: 960 * 540 * 1.2 };
   applyQuality(tier); addEventListener('resize', resize);
@@ -90,7 +92,11 @@ export async function createStage(canvas, { onProgress = () => {}, quality, manu
   let shot = 'dark', shotT = 0, from = null, moveDur = 0; const live = { p: V(0, 1.5, 13), l: V(0, 3, 0), f: 34, sx: 0, sy: 0, dof: 14, range: 5 };
   function cut(name, move = 0) { if (name === shot && !move) return; from = move ? { p: live.p.clone(), l: live.l.clone(), f: live.f, sx: live.sx, sy: live.sy, dof: live.dof, range: live.range } : null; moveDur = move; shot = name; shotT = 0; }
   function camTick(dt, t) {
-    shotT += dt; const s = SHOTS[shot](shotT); s.sx ??= 0; s.sy ??= 0; s.range ??= 4.5;
+    shotT += dt; const s = SHOTS[shot](shotT); s.sx ??= 0; s.sy ??= 0;
+    // shots are framed for 16:9. In a squarer window, widen the lens so the sides aren't cut off (the question
+    // shot already works its distance out from the window shape)
+    const squeeze = 16 / 9 / camera.aspect; if (squeeze > 1 && shot !== 'question') s.f = Math.min(88, Math.atan(Math.tan(s.f * Math.PI / 360) * squeeze) * 360 / Math.PI);
+    s.range ??= 4.5;
     if (from && shotT < moveDur) { const k = easeInOut(shotT / moveDur); live.p.lerpVectors(from.p, s.p, k); live.l.lerpVectors(from.l, s.l, k); for (const q of ['f', 'sx', 'sy', 'dof', 'range']) live[q] = lerp(from[q], s[q], k); }
     else { from = null; live.p.copy(s.p); live.l.copy(s.l); live.f = s.f; live.sx = s.sx; live.sy = s.sy; live.dof = s.dof; live.range = s.range; }
     // gentle hand-held breathing

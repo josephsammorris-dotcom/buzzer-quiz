@@ -6,7 +6,7 @@ html,body{margin:0;height:100%;background:var(--ink);color:var(--text);font-fami
 button,input{font:inherit;color:inherit}button{cursor:pointer;border:0}
 :focus-visible{outline:3px solid #fff;outline-offset:3px}
 .hidden{display:none!important}
-#stage{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+#stage{position:fixed;inset:0;width:100%!important;height:100%!important;display:block}
 .screen{position:fixed;inset:0;display:grid;place-items:center;z-index:5}
 .logo{font-style:italic;font-weight:900;font-stretch:125%;text-transform:uppercase;letter-spacing:-.035em;line-height:.9;font-size:min(15vw,10rem);filter:drop-shadow(0 .05em .09em rgba(0,0,0,.55))}
 .logo span{position:relative;display:inline-block;padding:.08em .12em;background:linear-gradient(180deg,#fff8df 12%,#ffd46d 48%,#e78710 53%,#ffe7a6 92%);-webkit-background-clip:text;background-clip:text;color:transparent}
@@ -31,7 +31,7 @@ input[type=text]::placeholder{color:#8f8ab4}input[type=text]:focus{border-color:
 
 /* TV graphics: everything sized from the screen so it reads the same on any television */
 .tv{position:fixed;inset:0;z-index:3;font-size:min(.8334vw,1.4815vh);pointer-events:none}.tv button,.tv summary,.tv label{pointer-events:auto}
-.lobbyPanel{position:absolute;left:0;top:0;bottom:0;width:36%;padding:4.6em 4.5em 3em 4.6em;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;background:linear-gradient(90deg,rgba(6,5,18,.93) 62%,rgba(6,5,18,0));animation:inL .8s var(--ease) both}
+.lobbyPanel{position:absolute;left:0;top:0;bottom:0;width:36%;padding:4.6em 4.5em 3em 4.6em;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;background:linear-gradient(90deg,rgba(6,5,18,.94) 40%,rgba(6,5,18,.55) 62%,rgba(6,5,18,0) 84%);animation:inL .8s var(--ease) both}
 .lobbyPanel h1{font-size:4em;font-weight:850;font-stretch:115%;margin:0;line-height:1;letter-spacing:-.015em}
 .lobbyPanel p{font-size:1.6em;margin:.5em 0 1em;color:var(--dim)}
 .qr{background:#fff;border-radius:1em;padding:.7em;width:20em;height:20em}.qr svg{width:100%;height:100%;display:block}
